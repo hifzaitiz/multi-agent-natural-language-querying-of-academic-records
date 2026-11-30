@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:17
+    container_name: academic_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: academic
+      POSTGRES_USER: academic
+      POSTGRES_PASSWORD: academic
+    ports:
+      # host 5433 -> container 5432, so it will not clash with any
+      # PostgreSQL installed directly on the machine later
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U academic -d academic"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
