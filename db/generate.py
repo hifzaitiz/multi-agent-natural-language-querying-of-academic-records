@@ -159,7 +159,13 @@ PRESENT_FORMS = ["Present", "present", "PRESENT"]
 ABSENT_FORMS = ["Absent", "absent", "ABSENT"]
 LEAVE_FORMS = ["Leave"]
 
+# Eight consecutive terms, so a BS student can have a complete degree history.
+# semester_id is the 1-based position in this list, in chronological order.
 SEMESTERS = [
+    ("Spring", 2023, dt.date(2023, 2, 6),  dt.date(2023, 6, 16)),
+    ("Fall",   2023, dt.date(2023, 9, 4),  dt.date(2024, 1, 12)),
+    ("Spring", 2024, dt.date(2024, 2, 5),  dt.date(2024, 6, 14)),
+    ("Fall",   2024, dt.date(2024, 9, 2),  dt.date(2025, 1, 10)),
     ("Spring", 2025, dt.date(2025, 2, 3),  dt.date(2025, 6, 13)),
     ("Fall",   2025, dt.date(2025, 9, 1),  dt.date(2026, 1, 9)),
     ("Spring", 2026, dt.date(2026, 2, 2),  dt.date(2026, 6, 12)),
@@ -226,9 +232,19 @@ def generate(conn) -> None:
     student_meta: dict[int, dict] = {}
     for sid in range(1, N_STUDENTS + 1):
         programme_id = rng.randint(1, N_PROGRAMMES)
-        batch_year = rng.choice([2025, 2025, 2026, 2026])
-        first_sem = 1 if batch_year == 2025 else 3
-        roll_no = f"BCSF{str(batch_year)[2:]}M{sid:03d}"
+        duration = PROGRAMMES[programme_id - 1][3]
+
+        # Admit across every term that still leaves the student within their
+        # degree length, so all degree positions 1..duration are represented.
+        earliest = max(1, CURRENT_SEMESTER_ID - duration + 1)
+        admission_semester_id = rng.randint(earliest, CURRENT_SEMESTER_ID)
+        first_sem = admission_semester_id
+        batch_year = SEMESTERS[admission_semester_id - 1][1]
+
+        # semester of their own degree they are currently in
+        current_semester_number = CURRENT_SEMESTER_ID - admission_semester_id + 1
+        prefix = "BCSF" if duration == 8 else "MCSF"
+        roll_no = f"{prefix}{str(batch_year)[2:]}M{sid:03d}"
 
         # TRAP 1: soft delete
         deleted_at = None
@@ -241,15 +257,19 @@ def generate(conn) -> None:
             )[0]
 
         students.append((sid, roll_no, fake.name(), programme_id, batch_year,
-                         status, deleted_at))
+                         admission_semester_id, status, deleted_at))
         student_meta[sid] = {
             "programme_id": programme_id,
+            "duration": duration,
+            "admission_semester_id": admission_semester_id,
             "first_sem": first_sem,
+            "current_semester_number": current_semester_number,
             "deleted": deleted_at is not None,
         }
     cur.executemany(
         "INSERT INTO students (student_id, roll_no, name, programme_id,"
-        " batch_year, status, deleted_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        " batch_year, admission_semester_id, status, deleted_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
         students,
     )
 
@@ -586,12 +606,15 @@ def generate(conn) -> None:
             standing = ("good" if cgpa >= Decimal("2.50")
                         else "warning" if cgpa >= Decimal("2.00")
                         else "probation")
-            semester_results.append((sid, semester_id, sgpa, cgpa,
-                                     cum_credits, standing))
+            semester_number = (semester_id
+                               - student_meta[sid]["admission_semester_id"] + 1)
+            semester_results.append((sid, semester_id, semester_number, sgpa,
+                                     cgpa, cum_credits, standing))
 
     cur.executemany(
-        "INSERT INTO semester_results (student_id, semester_id, sgpa, cgpa,"
-        " credits_earned, standing) VALUES (%s, %s, %s, %s, %s, %s)",
+        "INSERT INTO semester_results (student_id, semester_id, semester_number,"
+        " sgpa, cgpa, credits_earned, standing)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s)",
         semester_results,
     )
 
@@ -640,11 +663,13 @@ def generate(conn) -> None:
 
     # -- finance ------------------------------------------------------------
     fee_structures = []
+    fee_for: dict[tuple[int, int], Decimal] = {}
     for programme_id, (_, _, level, duration) in enumerate(PROGRAMMES, start=1):
         base = 75000 if level == "BS" else 95000
         for semester_number in range(1, duration + 1):
             amount = Decimal(base + (semester_number - 1) * 2500)
             fee_structures.append((programme_id, semester_number, amount))
+            fee_for[(programme_id, semester_number)] = amount
     cur.executemany(
         "INSERT INTO fee_structures (programme_id, semester_number,"
         " tuition_amount) VALUES (%s, %s, %s)",
@@ -659,7 +684,8 @@ def generate(conn) -> None:
         meta = student_meta[sid]
         for semester_id in range(meta["first_sem"], len(SEMESTERS) + 1):
             semester_number = semester_id - meta["first_sem"] + 1
-            amount = Decimal(75000 + (semester_number - 1) * 2500)
+            # invoice matches the published fee structure for that programme
+            amount = fee_for[(meta["programme_id"], semester_number)]
             sem_start = SEMESTERS[semester_id - 1][2]
             due_date = sem_start + dt.timedelta(days=30)
             invoice_id += 1
@@ -819,6 +845,18 @@ def report(conn) -> None:
                 " ORDER BY count(*) DESC")
     spellings = ", ".join(f"{s}={c:,}" for s, c in cur.fetchall())
     print(f"\n  attendance spellings: {spellings}")
+
+    print("\nStudents by semester of their degree")
+    print("-" * 46)
+    cur.execute(f"""
+        SELECT {CURRENT_SEMESTER_ID} - admission_semester_id + 1 AS semester_number,
+               count(*)
+        FROM students
+        WHERE deleted_at IS NULL
+        GROUP BY 1 ORDER BY 1
+    """)
+    for number, count in cur.fetchall():
+        print(f"  semester {number}{'':<22} {count:>6}")
 
 
 def main() -> None:

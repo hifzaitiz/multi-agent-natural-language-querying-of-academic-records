@@ -44,23 +44,44 @@ COMMENT ON TABLE programmes IS
 
 
 -- ============================================================================
+-- CALENDAR
+-- Defined before PEOPLE because a student references their admission term.
+-- ============================================================================
+
+CREATE TABLE semesters (
+    semester_id  SERIAL PRIMARY KEY,
+    term         TEXT NOT NULL CHECK (term IN ('Spring','Summer','Fall')),
+    year         INT  NOT NULL,
+    start_date   DATE NOT NULL,
+    end_date     DATE NOT NULL,
+    UNIQUE (term, year),
+    CHECK (end_date > start_date)
+);
+COMMENT ON TABLE semesters IS
+    'Academic terms that exist in this database, e.g. Fall 2026. Eight consecutive terms are present, Spring 2023 through Fall 2026, so a BS student can have a complete eight-semester history. semester_id runs in chronological order, so the number of terms between two of them is a simple subtraction. The latest term is the current one.';
+
+
+-- ============================================================================
 -- PEOPLE
 -- ============================================================================
 
 CREATE TABLE students (
-    student_id    SERIAL PRIMARY KEY,
-    roll_no       TEXT NOT NULL UNIQUE,
-    name          TEXT NOT NULL,
-    programme_id  INT NOT NULL REFERENCES programmes(programme_id),
-    batch_year    INT NOT NULL,
-    status        TEXT NOT NULL
-                  CHECK (status IN ('active','graduated','suspended','dropped')),
-    deleted_at    TIMESTAMP NULL          -- TRAP 1: soft delete
+    student_id            SERIAL PRIMARY KEY,
+    roll_no               TEXT NOT NULL UNIQUE,
+    name                  TEXT NOT NULL,
+    programme_id          INT NOT NULL REFERENCES programmes(programme_id),
+    batch_year            INT NOT NULL,
+    admission_semester_id INT NOT NULL REFERENCES semesters(semester_id),
+    status                TEXT NOT NULL
+                          CHECK (status IN ('active','graduated','suspended','dropped')),
+    deleted_at            TIMESTAMP NULL          -- TRAP 1: soft delete
 );
 COMMENT ON TABLE students IS
     'Enrolled students. A row with deleted_at set has been removed from the register and must be excluded from counts, averages and listings.';
 COMMENT ON COLUMN students.deleted_at IS
     'Soft delete. NULL means the student record is active.';
+COMMENT ON COLUMN students.admission_semester_id IS
+    'The term in which the student was admitted. Which semester of their degree a student is currently in is derived from this: current semester_id minus admission_semester_id plus one. A student admitted in semester_id 4 is in their fifth semester when the current term is semester_id 8. This is the single source of truth for questions about "fifth semester students" and similar.';
 
 
 CREATE TABLE teachers (
@@ -96,19 +117,6 @@ COMMENT ON TABLE app_users IS
 -- ============================================================================
 -- ACADEMIC STRUCTURE
 -- ============================================================================
-
-CREATE TABLE semesters (
-    semester_id  SERIAL PRIMARY KEY,
-    term         TEXT NOT NULL CHECK (term IN ('Spring','Summer','Fall')),
-    year         INT  NOT NULL,
-    start_date   DATE NOT NULL,
-    end_date     DATE NOT NULL,
-    UNIQUE (term, year),
-    CHECK (end_date > start_date)
-);
-COMMENT ON TABLE semesters IS
-    'Academic terms, e.g. Fall 2026. Used to scope any question about a particular semester.';
-
 
 CREATE TABLE courses (
     course_code   TEXT PRIMARY KEY,
@@ -250,17 +258,20 @@ COMMENT ON TABLE final_grades IS
 
 
 CREATE TABLE semester_results (
-    student_id   INT NOT NULL REFERENCES students(student_id),
-    semester_id  INT NOT NULL REFERENCES semesters(semester_id),
-    sgpa         NUMERIC(3,2) NOT NULL CHECK (sgpa BETWEEN 0 AND 4),
-    cgpa         NUMERIC(3,2) NOT NULL CHECK (cgpa BETWEEN 0 AND 4),
-    credits_earned  INT NOT NULL,
-    standing     TEXT NOT NULL
-                 CHECK (standing IN ('good','warning','probation')),
+    student_id       INT NOT NULL REFERENCES students(student_id),
+    semester_id      INT NOT NULL REFERENCES semesters(semester_id),
+    semester_number  INT NOT NULL CHECK (semester_number BETWEEN 1 AND 10),
+    sgpa             NUMERIC(3,2) NOT NULL CHECK (sgpa BETWEEN 0 AND 4),
+    cgpa             NUMERIC(3,2) NOT NULL CHECK (cgpa BETWEEN 0 AND 4),
+    credits_earned   INT NOT NULL,
+    standing         TEXT NOT NULL
+                     CHECK (standing IN ('good','warning','probation')),
     PRIMARY KEY (student_id, semester_id)
 );
 COMMENT ON TABLE semester_results IS
     'Per-semester GPA summary. sgpa is for that semester alone, cgpa is cumulative to the end of that semester. These values are computed from final_grades, so a question may be answered either from here or by aggregating final_grades.';
+COMMENT ON COLUMN semester_results.semester_number IS
+    'Which semester of the student''s own degree this row covers: 1 for their first, 8 for the final semester of a BS. Distinct from semester_id, which identifies the calendar term. Two students sitting in the same calendar term may be in different semesters of their degree.';
 
 
 -- ============================================================================
