@@ -1,0 +1,39 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Databases and generated data
+*.db
+*.sqlite
+*.sqlite3
+db/dump/
+data/generated/
+
+# Vector store
+.chroma/
+chroma_db/
+
+# Caches
+.cache/
+.diskcache/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Eval outputs
+results/*.json
+!results/.gitkeep
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
