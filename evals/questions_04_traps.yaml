@@ -1,0 +1,516 @@
+# Test set, part 4 of 7: trap-focused (25 questions)
+#
+# Each question targets one of the six deliberate data-quality traps. Every
+# one carries a naive_sql field holding the obvious wrong query, so the
+# verifier can prove the question discriminates instead of assuming it.
+#
+#   1  soft deletes       students.deleted_at, enrolments.deleted_at
+#   2  NULL vs zero       assessment_marks.marks_obtained
+#   3  casing             attendance.status
+#   4  misleading names   stu_xref (advisors), rec_hist (withdrawals)
+#   5  reused codes       courses -> course_offerings -> semesters
+#   6  withdrawals        latest action in rec_hist, not merely any
+
+# ------------------------------------------------- TRAP 1: soft deletes ----
+
+- id: T01
+  trap: soft_delete
+  category: trap
+  question: "How many students does the university currently have?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS students FROM students WHERE deleted_at IS NULL;
+  naive_sql: |
+    SELECT count(*) AS students FROM students;
+  notes: "Dropped students remain in the table and must not be counted."
+
+- id: T02
+  trap: soft_delete
+  category: trap
+  question: "List every student on the BS Information Technology programme."
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT st.roll_no, st.name
+    FROM students st
+    JOIN programmes p ON p.programme_id = st.programme_id
+    WHERE p.title = 'BS Information Technology' AND st.deleted_at IS NULL
+    ORDER BY st.roll_no;
+  naive_sql: |
+    SELECT st.roll_no, st.name
+    FROM students st
+    JOIN programmes p ON p.programme_id = st.programme_id
+    WHERE p.title = 'BS Information Technology'
+    ORDER BY st.roll_no;
+  notes: >
+    BS Information Technology is used rather than BS Computer Science because
+    it actually contains soft-deleted students. BS CS has none, so the naive
+    query returned the correct answer by accident and the question tested
+    nothing.
+
+- id: T03
+  trap: soft_delete
+  category: trap
+  question: "How many enrolments are active this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS enrolments
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters);
+  naive_sql: |
+    SELECT count(*) AS enrolments
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters);
+
+- id: T04
+  trap: soft_delete
+  category: trap
+  question: "How many students are enrolled in each section this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, s.section_label, count(e.enrolment_id) AS enrolled
+    FROM sections s
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    LEFT JOIN enrolments e   ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, s.section_label
+    ORDER BY c.course_code, s.section_label;
+  naive_sql: |
+    SELECT c.course_code, s.section_label, count(e.enrolment_id) AS enrolled
+    FROM sections s
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    LEFT JOIN enrolments e   ON e.section_id = s.section_id
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, s.section_label
+    ORDER BY c.course_code, s.section_label;
+
+# ------------------------------------------------- TRAP 2: NULL vs zero ----
+
+- id: T05
+  trap: null_vs_zero
+  category: trap
+  question: "What is the average quiz score as a percentage?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT round(avg(am.marks_obtained / a.max_marks * 100), 2) AS avg_percent
+    FROM assessment_marks am
+    JOIN assessments a ON a.assessment_id = am.assessment_id
+    WHERE a.type = 'quiz' AND am.marks_obtained IS NOT NULL;
+  naive_sql: |
+    SELECT round(avg(COALESCE(am.marks_obtained, 0) / a.max_marks * 100), 2) AS avg_percent
+    FROM assessment_marks am
+    JOIN assessments a ON a.assessment_id = am.assessment_id
+    WHERE a.type = 'quiz';
+  notes: "An absence is not a score of zero; it is the absence of a score."
+
+- id: T06
+  trap: null_vs_zero
+  category: trap
+  question: "How many students were absent from an assessment rather than scoring zero?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS absences
+    FROM assessment_marks
+    WHERE marks_obtained IS NULL;
+  naive_sql: |
+    SELECT count(*) AS absences
+    FROM assessment_marks
+    WHERE marks_obtained = 0;
+  notes: >
+    The two groups are genuinely different: absent students have NULL, while a
+    student who sat the paper and scored nothing has 0.
+
+- id: T07
+  trap: null_vs_zero
+  category: trap
+  question: "In which assessments did students actually score zero while present?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT a.type, count(*) AS scored_zero
+    FROM assessment_marks am
+    JOIN assessments a ON a.assessment_id = am.assessment_id
+    WHERE am.marks_obtained = 0
+    GROUP BY a.type
+    ORDER BY a.type;
+  naive_sql: |
+    SELECT a.type, count(*) AS scored_zero
+    FROM assessment_marks am
+    JOIN assessments a ON a.assessment_id = am.assessment_id
+    WHERE COALESCE(am.marks_obtained, 0) = 0
+    GROUP BY a.type
+    ORDER BY a.type;
+
+- id: T08
+  trap: null_vs_zero
+  category: trap
+  question: "How many assessments did student 43 miss entirely?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT count(*) AS missed
+    FROM assessment_marks
+    WHERE student_id = 43 AND marks_obtained IS NULL;
+  naive_sql: |
+    SELECT count(*) AS missed
+    FROM assessment_marks
+    WHERE student_id = 43 AND marks_obtained <= 0;
+  notes: >
+    A NULL comparison never returns true, so the naive query silently reports
+    no absences at all rather than erroring.
+
+# ----------------------------------------------------- TRAP 3: casing ------
+
+- id: T09
+  trap: casing
+  category: trap
+  question: "What is the overall attendance rate across the university?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT round(100.0 * count(*) FILTER (WHERE lower(status) = 'present')
+                 / count(*), 1) AS attendance_rate
+    FROM attendance;
+  naive_sql: |
+    SELECT round(100.0 * count(*) FILTER (WHERE status = 'present')
+                 / count(*), 1) AS attendance_rate
+    FROM attendance;
+
+- id: T10
+  trap: casing
+  category: trap
+  question: "How many attendance records are marked absent?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS absences
+    FROM attendance WHERE lower(status) = 'absent';
+  naive_sql: |
+    SELECT count(*) AS absences
+    FROM attendance WHERE status = 'Absent';
+
+- id: T11
+  trap: casing
+  category: trap
+  question: "Which students have attendance above 90 percent?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT st.roll_no, st.name,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1) AS attendance_rate
+    FROM attendance att
+    JOIN students st ON st.student_id = att.student_id AND st.deleted_at IS NULL
+    GROUP BY st.roll_no, st.name
+    HAVING 100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+           / count(*) > 90
+    ORDER BY attendance_rate DESC, st.roll_no;
+  naive_sql: |
+    SELECT st.roll_no, st.name,
+           round(100.0 * count(*) FILTER (WHERE att.status = 'Present')
+                 / count(*), 1) AS attendance_rate
+    FROM attendance att
+    JOIN students st ON st.student_id = att.student_id AND st.deleted_at IS NULL
+    GROUP BY st.roll_no, st.name
+    HAVING 100.0 * count(*) FILTER (WHERE att.status = 'Present')
+           / count(*) > 90
+    ORDER BY attendance_rate DESC, st.roll_no;
+  notes: >
+    The threshold is 90 percent rather than perfect attendance. Nobody in the
+    data attends every session — the best is 93.8 percent — so a question
+    about never missing a class returned nothing for both the correct and the
+    naive query, and tested nothing.
+
+- id: T12
+  trap: casing
+  category: trap
+  question: "What are the distinct attendance statuses recorded, grouped properly?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT lower(status) AS status, count(*) AS records
+    FROM attendance
+    GROUP BY lower(status)
+    ORDER BY records DESC;
+  naive_sql: |
+    SELECT status, count(*) AS records
+    FROM attendance
+    GROUP BY status
+    ORDER BY records DESC;
+  notes: >
+    Three real statuses exist but seven spellings. Grouping on the raw column
+    splits each into fragments.
+
+# ------------------------------------------- TRAP 4: misleading names ------
+
+- id: T13
+  trap: misleading_name
+  category: trap
+  question: "Who is the academic advisor of student 43?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT t.name
+    FROM stu_xref x
+    JOIN teachers t ON t.teacher_id = x.teacher_id
+    WHERE x.student_id = 43;
+  notes: >
+    Answerable only by reading the description of stu_xref. The name suggests
+    a generic cross-reference; it holds advisor assignments.
+
+- id: T14
+  trap: misleading_name
+  category: trap
+  question: "How many students does each teacher advise?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT t.name, count(*) AS advisees
+    FROM stu_xref x
+    JOIN teachers t  ON t.teacher_id = x.teacher_id
+    JOIN students st ON st.student_id = x.student_id AND st.deleted_at IS NULL
+    GROUP BY t.name
+    ORDER BY advisees DESC, t.name;
+  naive_sql: |
+    SELECT t.name, count(DISTINCT e.student_id) AS advisees
+    FROM section_teachers stt
+    JOIN teachers t   ON t.teacher_id = stt.teacher_id
+    JOIN enrolments e ON e.section_id = stt.section_id AND e.deleted_at IS NULL
+    GROUP BY t.name
+    ORDER BY advisees DESC, t.name;
+  notes: >
+    The naive query confuses advising with teaching. They are unrelated: an
+    advisor usually does not teach their advisees.
+
+- id: T15
+  trap: misleading_name
+  category: trap
+  question: "Which courses has student 43 withdrawn from?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title, r.action_date
+    FROM rec_hist r
+    JOIN enrolments e        ON e.enrolment_id = r.enrolment_id
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE e.student_id = 43 AND r.action = 'withdrawn'
+    ORDER BY r.action_date;
+  notes: >
+    Withdrawals live in rec_hist, not in enrolments.deleted_at. The two mean
+    different things and a withdrawn enrolment has deleted_at NULL.
+
+- id: T16
+  trap: misleading_name
+  category: trap
+  question: "How many course withdrawals were recorded in total?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS withdrawals
+    FROM rec_hist WHERE action = 'withdrawn';
+  naive_sql: |
+    SELECT count(*) AS withdrawals
+    FROM enrolments WHERE deleted_at IS NOT NULL;
+  notes: >
+    A cancelled enrolment and a withdrawal are different events stored in
+    different places.
+
+# --------------------------------------------- TRAP 5: reused codes --------
+
+- id: T17
+  trap: reused_code
+  category: trap
+  question: "How many students are taking CS-301 this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(DISTINCT e.student_id) AS students
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE e.deleted_at IS NULL
+      AND co.course_code = 'CS-301'
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters);
+  naive_sql: |
+    SELECT count(DISTINCT e.student_id) AS students
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE e.deleted_at IS NULL
+      AND co.course_code = 'CS-301';
+  notes: "Without the semester filter this counts every cohort that ever took it."
+
+- id: T18
+  trap: reused_code
+  category: trap
+  question: "What is the average final percentage in CS-301 this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT round(avg(fg.percentage), 2) AS avg_percent, count(*) AS graded
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND co.course_code = 'CS-301'
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters);
+  naive_sql: |
+    SELECT round(avg(fg.percentage), 2) AS avg_percent, count(*) AS graded
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND co.course_code = 'CS-301';
+
+- id: T19
+  trap: reused_code
+  category: trap
+  question: "In how many different semesters has CS-301 been offered?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(DISTINCT semester_id) AS terms
+    FROM course_offerings WHERE course_code = 'CS-301';
+
+- id: T20
+  trap: reused_code
+  category: trap
+  question: "Which semesters did student 43 take CS-301 in?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sm.term, sm.year
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN semesters sm        ON sm.semester_id = co.semester_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.course_code = 'CS-301'
+    ORDER BY sm.semester_id;
+
+# ------------------------------------------------ TRAP 6: withdrawals ------
+
+- id: T21
+  trap: withdrawal
+  category: trap
+  question: "How many enrolments are currently withdrawn?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS withdrawn
+    FROM enrolments e
+    WHERE e.deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM rec_hist r
+                  WHERE r.enrolment_id = e.enrolment_id
+                    AND r.action = 'withdrawn'
+                    AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                    WHERE r2.enrolment_id = r.enrolment_id
+                                      AND r2.action = 'reinstated'
+                                      AND r2.action_date > r.action_date));
+  naive_sql: |
+    SELECT count(DISTINCT r.enrolment_id) AS withdrawn
+    FROM rec_hist r WHERE r.action = 'withdrawn';
+  notes: >
+    Some withdrawals were later reinstated. Only the latest action counts, so
+    checking for any withdrawn row overstates the total.
+
+- id: T22
+  trap: withdrawal
+  category: trap
+  question: "How many students withdrew from a course and were later reinstated?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(DISTINCT e.student_id) AS students
+    FROM rec_hist r
+    JOIN enrolments e ON e.enrolment_id = r.enrolment_id
+    WHERE r.action = 'reinstated';
+
+- id: T23
+  trap: withdrawal
+  category: trap
+  question: "How many courses is student 43 genuinely taking this semester, after withdrawals?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT count(*) AS courses
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND NOT EXISTS (SELECT 1 FROM rec_hist r
+                      WHERE r.enrolment_id = e.enrolment_id
+                        AND r.action = 'withdrawn'
+                        AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                        WHERE r2.enrolment_id = r.enrolment_id
+                                          AND r2.action = 'reinstated'
+                                          AND r2.action_date > r.action_date));
+
+- id: T24
+  trap: withdrawal
+  category: trap
+  question: "Which courses did students withdraw from most often?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title, count(*) AS withdrawals
+    FROM rec_hist r
+    JOIN enrolments e        ON e.enrolment_id = r.enrolment_id
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE r.action = 'withdrawn'
+    GROUP BY c.course_code, c.title
+    ORDER BY withdrawals DESC, c.course_code
+    LIMIT 10;
+
+- id: T25
+  trap: combined
+  category: trap
+  question: "How many students are genuinely active in CS-301 this semester, excluding cancelled and withdrawn enrolments?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(DISTINCT e.student_id) AS students
+    FROM enrolments e
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE e.deleted_at IS NULL
+      AND co.course_code = 'CS-301'
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND NOT EXISTS (SELECT 1 FROM rec_hist r
+                      WHERE r.enrolment_id = e.enrolment_id
+                        AND r.action = 'withdrawn'
+                        AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                        WHERE r2.enrolment_id = r.enrolment_id
+                                          AND r2.action = 'reinstated'
+                                          AND r2.action_date > r.action_date));
+  naive_sql: |
+    SELECT count(DISTINCT e.student_id) AS students
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE co.course_code = 'CS-301';
+  notes: >
+    Four traps at once: soft-deleted students, cancelled enrolments, the
+    semester filter, and withdrawals net of reinstatement.

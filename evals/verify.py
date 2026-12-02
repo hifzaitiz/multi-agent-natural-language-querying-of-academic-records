@@ -46,6 +46,25 @@ def load(paths: list[Path]) -> list[dict]:
     return questions
 
 
+def as_multiset(rows: list) -> list:
+    """Order-insensitive comparable form, matching how answers are scored."""
+    return sorted(tuple(str(v) for v in row) for row in rows)
+
+
+def discrimination(correct: list, naive: list) -> tuple[bool, str]:
+    """Does the naive query actually get a different answer?"""
+    if as_multiset(correct) == as_multiset(naive):
+        return False, (f"naive query returns the SAME {len(correct)} row(s) — "
+                       f"this question catches nothing")
+    if len(correct) != len(naive):
+        return True, f"{len(correct)} row(s) vs naive {len(naive)}"
+    # same shape, different values: show the first cell that differs
+    for a, b in zip(as_multiset(correct), as_multiset(naive)):
+        if a != b:
+            return True, f"e.g. {a} vs naive {b}"
+    return True, "values differ"
+
+
 def scenario_ok(scenario: str | None, rows: list) -> str | None:
     """Return a warning if the row count contradicts the declared scenario."""
     n = len(rows)
@@ -117,6 +136,24 @@ def main() -> None:
 
             print(f"      {len(rows)} row(s)")
             show(rows, columns, args.full)
+
+            # A question is only a test if a plausible wrong query fails it.
+            if q.get("naive_sql"):
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute(q["naive_sql"])
+                        naive_rows = cur.fetchall()
+                except Exception as exc:
+                    conn.rollback()
+                    print(f"      naive query errored: "
+                          f"{str(exc).strip().splitlines()[0]}")
+                else:
+                    sharp, detail = discrimination(rows, naive_rows)
+                    if sharp:
+                        print(f"      DISCRIMINATES: {detail}")
+                    else:
+                        print(f"      WEAK: {detail}")
+                        warnings.append((qid, "naive query gives same answer"))
             print()
 
     total = len(questions)
