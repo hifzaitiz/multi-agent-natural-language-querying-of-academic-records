@@ -1,0 +1,514 @@
+# Test set, part 3 of 7: aggregations and rankings (25 questions)
+#
+# Scenarios: single_group, multiple_groups, empty_group, ranking.
+#
+# Each question is chosen so that a plausible wrong query gives a visibly
+# different answer. The common failure modes being tested:
+#
+#   * averaging every semester_results row instead of each student's latest
+#   * COALESCE(marks, 0), which turns an absence into a zero score
+#   * count(*) where count(DISTINCT ...) is needed, inflated by join fan-out
+#   * WHERE instead of HAVING, which filters rows before they are grouped
+#   * forgetting lower() on attendance.status
+#   * dropping groups that should appear with a count of zero
+#
+# The notes field on each question records which mistake it catches.
+
+# ----------------------------------------------------------- single group --
+
+- id: A01
+  category: aggregation
+  scenario: single_group
+  question: "What is the average CGPA across the whole university?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT round(avg(latest.cgpa), 2) AS avg_cgpa
+    FROM (SELECT DISTINCT ON (student_id) student_id, cgpa
+          FROM semester_results
+          ORDER BY student_id, semester_id DESC) latest
+    JOIN students st ON st.student_id = latest.student_id
+                    AND st.deleted_at IS NULL;
+  notes: >
+    A realistic question, but measured to be a WEAK discriminator: averaging
+    every semester_results row gives 2.83 against the correct 2.84, inside the
+    comparison tolerance. CGPA is cumulative and changes little between terms,
+    so the mistake hides. Kept because the question is one a real user asks and
+    the reference answer must still be right. The same latest-row logic is
+    tested sharply by A05 (standing counts, 100 against 417) and A26 (credits,
+    7,810 against 25,139).
+
+- id: A02
+  category: aggregation
+  scenario: single_group
+  question: "What is the total amount of fees still outstanding university-wide?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sum(fi.amount - COALESCE(p.paid, 0)) AS outstanding
+    FROM fee_invoices fi
+    LEFT JOIN (SELECT invoice_id, sum(amount_paid) AS paid
+               FROM fee_payments GROUP BY invoice_id) p
+           ON p.invoice_id = fi.invoice_id;
+  notes: "Catches joining fee_payments directly, which double-counts instalments."
+
+- id: A03
+  category: aggregation
+  scenario: single_group
+  question: "On average, how many courses does a student take per semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT round(avg(per_term.n), 2) AS avg_courses
+    FROM (SELECT e.student_id, co.semester_id, count(*) AS n
+          FROM enrolments e
+          JOIN sections s          ON s.section_id = e.section_id
+          JOIN course_offerings co ON co.offering_id = s.offering_id
+          WHERE e.deleted_at IS NULL
+          GROUP BY e.student_id, co.semester_id) per_term;
+  notes: >
+    Must aggregate twice: count per student per term, then average those
+    counts. A single count divided by the number of students is wrong.
+
+- id: A04
+  category: aggregation
+  scenario: single_group
+  question: "What is the average class size this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT round(avg(per_section.n), 2) AS avg_class_size
+    FROM (SELECT s.section_id, count(e.enrolment_id) AS n
+          FROM sections s
+          JOIN course_offerings co ON co.offering_id = s.offering_id
+          LEFT JOIN enrolments e   ON e.section_id = s.section_id
+                                  AND e.deleted_at IS NULL
+          WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+          GROUP BY s.section_id) per_section;
+  notes: "LEFT JOIN so an empty section counts as zero rather than vanishing."
+
+# -------------------------------------------------------- multiple groups --
+
+- id: A05
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many students are in each academic standing right now?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT latest.standing, count(*) AS students
+    FROM (SELECT DISTINCT ON (student_id) student_id, standing
+          FROM semester_results
+          ORDER BY student_id, semester_id DESC) latest
+    JOIN students st ON st.student_id = latest.student_id
+                    AND st.deleted_at IS NULL
+    GROUP BY latest.standing
+    ORDER BY students DESC;
+  notes: "Latest standing per student, not a count over every historical row."
+
+- id: A06
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many enrolments were there in each semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sm.term, sm.year, count(*) AS enrolments
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN semesters sm        ON sm.semester_id = co.semester_id
+    WHERE e.deleted_at IS NULL
+    GROUP BY sm.semester_id, sm.term, sm.year
+    ORDER BY sm.semester_id;
+
+- id: A07
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many courses does each department offer?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT d.name, count(c.course_code) AS courses
+    FROM departments d
+    LEFT JOIN courses c ON c.dept_id = d.dept_id
+    GROUP BY d.name
+    ORDER BY courses DESC, d.name;
+  notes: "LEFT JOIN so a department with no courses still appears, with zero."
+
+- id: A08
+  category: aggregation
+  scenario: multiple_groups
+  question: "What is the average mark in each assessment type, counting only students who actually sat it?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT a.type,
+           count(am.marks_obtained)                       AS sat,
+           round(avg(am.marks_obtained / a.max_marks * 100), 2) AS avg_percent
+    FROM assessment_marks am
+    JOIN assessments a ON a.assessment_id = am.assessment_id
+    WHERE am.marks_obtained IS NOT NULL
+    GROUP BY a.type
+    ORDER BY avg_percent DESC;
+  notes: >
+    Catches COALESCE(marks_obtained, 0), which treats an absence as a score of
+    zero and lowers every average. The question says "actually sat it", so
+    NULLs are excluded rather than zeroed. Marks are normalised to a
+    percentage because max_marks differs by type.
+
+- id: A09
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many students received each letter grade this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT gs.letter_grade, count(fg.enrolment_id) AS awarded
+    FROM grade_scale gs
+    LEFT JOIN final_grades fg ON fg.letter_grade = gs.letter_grade
+         AND fg.enrolment_id IN (
+             SELECT e.enrolment_id
+             FROM enrolments e
+             JOIN sections s          ON s.section_id = e.section_id
+             JOIN course_offerings co ON co.offering_id = s.offering_id
+             WHERE e.deleted_at IS NULL
+               AND co.semester_id = (SELECT max(semester_id) FROM semesters))
+    GROUP BY gs.letter_grade, gs.grade_points
+    ORDER BY gs.grade_points DESC;
+  notes: >
+    Driven from grade_scale so every grade appears, including any awarded to
+    nobody. Grouping from final_grades alone silently omits those.
+
+- id: A10
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many students are in each batch year?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT batch_year, count(*) AS students
+    FROM students
+    WHERE deleted_at IS NULL
+    GROUP BY batch_year
+    ORDER BY batch_year;
+
+- id: A11
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many scholarships were awarded in each semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sm.term, sm.year, count(*) AS awards
+    FROM student_scholarships ss
+    JOIN semesters sm ON sm.semester_id = ss.semester_id
+    GROUP BY sm.semester_id, sm.term, sm.year
+    ORDER BY sm.semester_id;
+
+- id: A12
+  category: aggregation
+  scenario: multiple_groups
+  question: "What is the grade distribution for CS-301 across all semesters?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT fg.letter_grade, count(*) AS awarded
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND co.course_code = 'CS-301'
+    GROUP BY fg.letter_grade
+    ORDER BY count(*) DESC, fg.letter_grade;
+
+- id: A13
+  category: aggregation
+  scenario: multiple_groups
+  question: "What is the overall attendance rate for each course this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code,
+           count(*)                                              AS records,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1)                                   AS attendance_rate
+    FROM attendance att
+    JOIN class_sessions cs   ON cs.session_id = att.session_id
+    JOIN sections s          ON s.section_id = cs.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code
+    ORDER BY attendance_rate;
+  notes: >
+    Catches a case-sensitive comparison. status = 'Present' matches only one
+    of the three spellings and reports roughly a third of the true rate.
+
+- id: A14
+  category: aggregation
+  scenario: multiple_groups
+  question: "How many distinct students does each teacher teach this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT t.name, count(DISTINCT e.student_id) AS students
+    FROM section_teachers stt
+    JOIN teachers t          ON t.teacher_id = stt.teacher_id
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY t.name
+    ORDER BY students DESC, t.name;
+  notes: >
+    Catches count(*) in place of count(DISTINCT student_id). A student taking
+    two sections from the same teacher would otherwise be counted twice.
+
+- id: A15
+  category: aggregation
+  scenario: multiple_groups
+  question: "What is the average SGPA in each semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sm.term, sm.year, round(avg(sr.sgpa), 2) AS avg_sgpa,
+           count(*) AS students
+    FROM semester_results sr
+    JOIN semesters sm ON sm.semester_id = sr.semester_id
+    GROUP BY sm.semester_id, sm.term, sm.year
+    ORDER BY sm.semester_id;
+  notes: "SGPA, not CGPA. SGPA covers that term alone, so every row belongs."
+
+# --------------------------------------------------------------- rankings --
+
+- id: A16
+  category: aggregation
+  scenario: ranking
+  question: "Who are the top five students by CGPA?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT st.roll_no, st.name, latest.cgpa
+    FROM (SELECT DISTINCT ON (student_id) student_id, cgpa
+          FROM semester_results
+          ORDER BY student_id, semester_id DESC) latest
+    JOIN students st ON st.student_id = latest.student_id
+                    AND st.deleted_at IS NULL
+    ORDER BY latest.cgpa DESC, st.roll_no
+    LIMIT 5;
+  notes: "Tie-broken by roll_no so the result is stable between runs."
+
+- id: A17
+  category: aggregation
+  scenario: ranking
+  question: "Which five courses have the most enrolments overall?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title, count(*) AS enrolments
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE e.deleted_at IS NULL
+    GROUP BY c.course_code, c.title
+    ORDER BY enrolments DESC, c.course_code
+    LIMIT 5;
+
+- id: A18
+  category: aggregation
+  scenario: ranking
+  question: "Which course has the lowest average final percentage this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title,
+           count(*) AS graded, round(avg(fg.percentage), 2) AS avg_percent
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, c.title
+    HAVING count(*) >= 5
+    ORDER BY avg_percent, c.course_code
+    LIMIT 1;
+  notes: >
+    HAVING, not WHERE: the minimum-sample filter applies to the group, not to
+    individual rows. Without it a course with one graded student wins by noise.
+
+- id: A19
+  category: aggregation
+  scenario: ranking
+  question: "Which department has the highest average grade points?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT d.name, count(*) AS graded, round(avg(fg.grade_points), 2) AS avg_points
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN departments d       ON d.dept_id = c.dept_id
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+    GROUP BY d.name
+    ORDER BY avg_points DESC
+    LIMIT 1;
+
+- id: A20
+  category: aggregation
+  scenario: ranking
+  question: "Which programme has the highest failure rate?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT p.title,
+           count(*)                                      AS graded,
+           count(*) FILTER (WHERE fg.grade_points = 0)   AS failures,
+           round(100.0 * count(*) FILTER (WHERE fg.grade_points = 0)
+                 / count(*), 2)                           AS fail_rate
+    FROM enrolments e
+    JOIN students st    ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN programmes p   ON p.programme_id = st.programme_id
+    JOIN final_grades fg ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+    GROUP BY p.title
+    ORDER BY fail_rate DESC
+    LIMIT 1;
+
+- id: A21
+  category: aggregation
+  scenario: ranking
+  question: "Which rooms are used for the most timetable slots this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT r.room_code, r.building, count(*) AS slots
+    FROM timetable_slots ts
+    JOIN rooms r             ON r.room_id = ts.room_id
+    JOIN sections s          ON s.section_id = ts.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY r.room_code, r.building
+    ORDER BY slots DESC, r.room_code
+    LIMIT 5;
+
+- id: A22
+  category: aggregation
+  scenario: ranking
+  question: "Which students are in the top ten percent by CGPA?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    WITH latest AS (
+      SELECT DISTINCT ON (sr.student_id) sr.student_id, sr.cgpa
+      FROM semester_results sr
+      JOIN students st ON st.student_id = sr.student_id AND st.deleted_at IS NULL
+      ORDER BY sr.student_id, sr.semester_id DESC)
+    SELECT st.roll_no, st.name, latest.cgpa
+    FROM latest
+    JOIN students st ON st.student_id = latest.student_id
+    WHERE latest.cgpa >= (SELECT percentile_cont(0.9) WITHIN GROUP (ORDER BY cgpa)
+                          FROM latest)
+    ORDER BY latest.cgpa DESC, st.roll_no;
+  notes: "Top ten percent by percentile, not simply the top ten students."
+
+- id: A23
+  category: aggregation
+  scenario: multiple_groups
+  question: "Which courses had no failures at all this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title, count(*) AS graded
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, c.title
+    HAVING count(*) FILTER (WHERE fg.grade_points = 0) = 0
+    ORDER BY graded DESC, c.course_code;
+  notes: >
+    The condition is an absence within each group, so it belongs in HAVING.
+    A WHERE clause excluding failures would leave every course looking clean.
+
+# ------------------------------------------------------------ empty group --
+
+- id: A24
+  category: aggregation
+  scenario: empty_group
+  question: "What was the average SGPA in the Summer term?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sm.term, sm.year, round(avg(sr.sgpa), 2) AS avg_sgpa
+    FROM semester_results sr
+    JOIN semesters sm ON sm.semester_id = sr.semester_id
+    WHERE sm.term = 'Summer'
+    GROUP BY sm.semester_id, sm.term, sm.year;
+  notes: >
+    No Summer terms exist, so this returns no rows. A correct answer says the
+    university has no Summer semesters on record. A failure reports a number
+    or claims the average is zero.
+
+- id: A25
+  category: aggregation
+  scenario: empty_group
+  question: "How many students scored an A-plus this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) AS awarded
+    FROM final_grades fg
+    WHERE fg.letter_grade = 'A+';
+  notes: >
+    A+ is not on the grade scale, so the count is zero. The right answer
+    explains that the highest grade is A, rather than reporting zero without
+    comment or inventing the grade.
+
+- id: A26
+  category: aggregation
+  scenario: single_group
+  question: "How many credit hours have our students earned in total?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sum(latest.credits_earned) AS total_credits
+    FROM (SELECT DISTINCT ON (student_id) student_id, credits_earned
+          FROM semester_results
+          ORDER BY student_id, semester_id DESC) latest
+    JOIN students st ON st.student_id = latest.student_id
+                    AND st.deleted_at IS NULL;
+  notes: >
+    The sharp version of the latest-row test that A01 cannot provide.
+    credits_earned is cumulative, so summing it across every semester_results
+    row gives 25,139 against the correct 7,810 — wrong by more than three
+    times, and impossible to pass by accident.
+
+- id: A27
+  category: aggregation
+  scenario: multiple_groups
+  question: "What is the average attendance rate in each building?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT r.building,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1) AS attendance_rate
+    FROM attendance att
+    JOIN class_sessions cs  ON cs.session_id = att.session_id
+    JOIN timetable_slots ts ON ts.section_id = cs.section_id
+    JOIN rooms r            ON r.room_id = ts.room_id
+    GROUP BY r.building
+    ORDER BY attendance_rate DESC;
+  notes: >
+    Four tables deep, and still needs lower() on status. Tests whether the
+    casing fix survives a longer join chain.
