@@ -57,7 +57,7 @@ N_DEPARTMENTS = 5
 N_PROGRAMMES = 8
 N_TEACHERS = 25
 N_STUDENTS = 150
-N_COURSES = 50
+N_COURSES = 50   # derived from COURSE_TITLES_BY_DEPT; kept for reporting
 N_ROOMS = 20
 N_SCHOLARSHIPS = 5
 
@@ -70,7 +70,24 @@ RATE_STUDENT_SOFT_DELETED = 0.04
 RATE_ENROLMENT_SOFT_DELETED = 0.03
 RATE_WITHDRAWN = 0.05
 RATE_REINSTATED_AFTER_WITHDRAWAL = 0.20
-RATE_ABSENT_FROM_ASSESSMENT = 0.06
+
+# Absence is far more likely for a quiz than for a final. A flat rate made too
+# many students miss high-weight exams, which dragged the whole cohort onto
+# academic probation.
+RATE_ABSENT_BY_TYPE = {
+    "quiz": 0.10,
+    "assignment": 0.07,
+    "project": 0.03,
+    "midterm": 0.02,
+    "final": 0.01,
+}
+
+# mean and spread of a student's hidden ability, as a fraction of max marks
+ABILITY_MEAN = 0.76
+ABILITY_SPREAD = 0.11
+
+# share of students enrolled on a BS rather than an MS programme
+SHARE_BS = 0.85
 
 ATTENDANCE_THRESHOLD = 75  # percent, for reference only
 
@@ -122,25 +139,42 @@ PROGRAMMES = [
 
 DEPT_PREFIX = {1: "CS", 2: "SE", 3: "IT", 4: "DS", 5: "MATH"}
 
-COURSE_TITLES = [
-    "Programming Fundamentals", "Object Oriented Programming", "Data Structures",
-    "Algorithms", "Database Systems", "Operating Systems", "Computer Networks",
-    "Software Engineering", "Web Technologies", "Mobile Application Development",
-    "Artificial Intelligence", "Machine Learning", "Computer Graphics",
-    "Compiler Construction", "Theory of Automata", "Digital Logic Design",
-    "Computer Architecture", "Information Security", "Cloud Computing",
-    "Distributed Systems", "Human Computer Interaction", "Software Testing",
-    "Requirements Engineering", "Software Design and Architecture",
-    "Project Management", "Data Warehousing", "Data Mining", "Big Data Analytics",
-    "Statistical Inference", "Linear Algebra", "Calculus and Analytic Geometry",
-    "Discrete Structures", "Probability and Statistics", "Numerical Computing",
-    "Differential Equations", "Operations Research", "Graph Theory",
-    "Natural Language Processing", "Deep Learning", "Computer Vision",
-    "Parallel Computing", "Embedded Systems", "Internet of Things",
-    "Blockchain Technology", "Game Development", "Technical Writing",
-    "Professional Practices", "Entrepreneurship", "Research Methodology",
-    "Final Year Project",
-]
+# Titles are grouped by department so a course code always matches its
+# subject. A MATH-prefixed course called "Game Development" would look wrong
+# in a demo and would mislead anything doing semantic search over the
+# catalogue. Keys are dept_id, matching DEPARTMENTS above.
+COURSE_TITLES_BY_DEPT = {
+    1: [  # Computer Science
+        "Programming Fundamentals", "Object Oriented Programming",
+        "Data Structures", "Algorithms", "Operating Systems",
+        "Computer Networks", "Computer Graphics", "Compiler Construction",
+        "Theory of Automata", "Digital Logic Design", "Computer Architecture",
+        "Artificial Intelligence", "Parallel Computing", "Game Development",
+    ],
+    2: [  # Software Engineering
+        "Software Engineering", "Software Testing", "Requirements Engineering",
+        "Software Design and Architecture", "Project Management",
+        "Human Computer Interaction", "Professional Practices",
+        "Technical Writing", "Entrepreneurship", "Final Year Project",
+    ],
+    3: [  # Information Technology
+        "Database Systems", "Web Technologies",
+        "Mobile Application Development", "Information Security",
+        "Cloud Computing", "Distributed Systems", "Internet of Things",
+        "Blockchain Technology", "Embedded Systems",
+    ],
+    4: [  # Data Science
+        "Machine Learning", "Data Warehousing", "Data Mining",
+        "Big Data Analytics", "Natural Language Processing", "Deep Learning",
+        "Computer Vision", "Research Methodology",
+    ],
+    5: [  # Mathematics
+        "Statistical Inference", "Linear Algebra",
+        "Calculus and Analytic Geometry", "Discrete Structures",
+        "Probability and Statistics", "Numerical Computing",
+        "Differential Equations", "Operations Research", "Graph Theory",
+    ],
+}
 
 DESIGNATIONS = [
     "Lecturer", "Assistant Professor", "Associate Professor", "Professor",
@@ -207,6 +241,18 @@ def generate(conn) -> None:
         programmes,
     )
 
+    # -- semesters ----------------------------------------------------------
+    # Inserted before students, which reference their admission term.
+    semesters = [
+        (i + 1, term, year, start, end)
+        for i, (term, year, start, end) in enumerate(SEMESTERS)
+    ]
+    cur.executemany(
+        "INSERT INTO semesters (semester_id, term, year, start_date, end_date)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        semesters,
+    )
+
     # -- teachers -----------------------------------------------------------
     teachers = []
     used_emails: set[str] = set()
@@ -228,16 +274,24 @@ def generate(conn) -> None:
     # -- students -----------------------------------------------------------
     # batch_year decides how many semesters a student has attended, so the
     # database contains both fresh students and ones with full history.
+    bs_ids = [i + 1 for i, p in enumerate(PROGRAMMES) if p[2] == "BS"]
+    ms_ids = [i + 1 for i, p in enumerate(PROGRAMMES) if p[2] != "BS"]
+    position_cycle: dict[int, int] = {}   # duration -> next degree position
+
     students = []
     student_meta: dict[int, dict] = {}
     for sid in range(1, N_STUDENTS + 1):
-        programme_id = rng.randint(1, N_PROGRAMMES)
+        # BS cohorts are much larger than MS ones, as in a real university
+        pool = bs_ids if rng.random() < SHARE_BS else ms_ids
+        programme_id = rng.choice(pool)
         duration = PROGRAMMES[programme_id - 1][3]
 
-        # Admit across every term that still leaves the student within their
-        # degree length, so all degree positions 1..duration are represented.
-        earliest = max(1, CURRENT_SEMESTER_ID - duration + 1)
-        admission_semester_id = rng.randint(earliest, CURRENT_SEMESTER_ID)
+        # Cycle through degree positions rather than drawing at random, so
+        # every semester of every degree has a comparable number of students.
+        # Random draws left some positions with too few to query usefully.
+        position = position_cycle.get(duration, 0) % duration + 1
+        position_cycle[duration] = position_cycle.get(duration, 0) + 1
+        admission_semester_id = CURRENT_SEMESTER_ID - position + 1
         first_sem = admission_semester_id
         batch_year = SEMESTERS[admission_semester_id - 1][1]
 
@@ -291,17 +345,6 @@ def generate(conn) -> None:
         users,
     )
 
-    # -- semesters ----------------------------------------------------------
-    semesters = [
-        (i + 1, term, year, start, end)
-        for i, (term, year, start, end) in enumerate(SEMESTERS)
-    ]
-    cur.executemany(
-        "INSERT INTO semesters (semester_id, term, year, start_date, end_date)"
-        " VALUES (%s, %s, %s, %s, %s)",
-        semesters,
-    )
-
     # -- grade scale --------------------------------------------------------
     cur.executemany(
         "INSERT INTO grade_scale (letter_grade, min_percent, grade_points)"
@@ -313,17 +356,17 @@ def generate(conn) -> None:
     courses = []
     course_codes: list[str] = []
     course_dept: dict[str, int] = {}
-    per_dept_counter = {d: 0 for d in range(1, N_DEPARTMENTS + 1)}
-    for i in range(N_COURSES):
-        dept_id = (i % N_DEPARTMENTS) + 1
-        per_dept_counter[dept_id] += 1
-        level = 100 + (per_dept_counter[dept_id] // 3) * 100
-        code = f"{DEPT_PREFIX[dept_id]}-{level + per_dept_counter[dept_id]:03d}"
-        title = COURSE_TITLES[i % len(COURSE_TITLES)]
-        credits = rng.choices([2, 3, 4], weights=[15, 70, 15])[0]
-        courses.append((code, title, credits, dept_id))
-        course_codes.append(code)
-        course_dept[code] = dept_id
+    for dept_id in range(1, N_DEPARTMENTS + 1):
+        titles = COURSE_TITLES_BY_DEPT[dept_id]
+        for n, title in enumerate(titles, start=1):
+            # course number rises with position, so lower numbers are the
+            # earlier courses and prerequisites point backwards sensibly
+            level = 100 * (1 + (n - 1) // 4)
+            code = f"{DEPT_PREFIX[dept_id]}-{level + ((n - 1) % 4) + 1:03d}"
+            credits = rng.choices([2, 3, 4], weights=[15, 70, 15])[0]
+            courses.append((code, title, credits, dept_id))
+            course_codes.append(code)
+            course_dept[code] = dept_id
     cur.executemany(
         "INSERT INTO courses (course_code, title, credit_hours, dept_id)"
         " VALUES (%s, %s, %s, %s)",
@@ -533,7 +576,9 @@ def generate(conn) -> None:
     marks = []
     final_grades = []
     # per student a hidden ability, so results look like a real cohort
-    ability = {sid: rng.gauss(0.72, 0.12) for sid in range(1, N_STUDENTS + 1)}
+    ability = {sid: rng.gauss(ABILITY_MEAN, ABILITY_SPREAD)
+               for sid in range(1, N_STUDENTS + 1)}
+    assessment_type = {a[0]: a[2] for a in assessments}
 
     for eid, meta in enrolment_meta.items():
         if meta["soft_deleted"]:
@@ -544,7 +589,8 @@ def generate(conn) -> None:
         total_weight = Decimal("0")
 
         for a_id, weight, max_marks in assessments_by_section[meta["section_id"]]:
-            if rng.random() < RATE_ABSENT_FROM_ASSESSMENT:
+            absent_rate = RATE_ABSENT_BY_TYPE[assessment_type[a_id]]
+            if rng.random() < absent_rate:
                 marks.append((a_id, sid, None))       # absent
                 obtained = Decimal("0")               # counts as 0 in the grade
             else:
