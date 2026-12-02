@@ -1,0 +1,684 @@
+# Test set, part 2 of 7: multi-table joins (35 questions)
+#
+# Scenarios: two_tables, three_tables, bridge_join (through course_offerings
+# or another linking table), anti_join (absence of a matching row).
+#
+# Anchors: student 43 (Carol Tucker, BS CS, 5th semester, taking CS-301,
+# CS-302, MATH-102, SE-301), teacher 3 (Angie Henderson, teaching SE-203 A
+# and B, SE-301 B, SE-302 A), admin user 176.
+#
+# Known simplification: final grades exist for the current semester too, so
+# "this semester" grade questions return rows. Treat the latest term as having
+# just finished.
+
+# ---------------------------------------------------------------- student --
+
+- id: J01
+  category: multi_table_join
+  scenario: three_tables
+  question: "What did I score in each assessment for Theory of Automata?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT a.type, a.title, am.marks_obtained, a.max_marks
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN assessments a       ON a.section_id = s.section_id
+    LEFT JOIN assessment_marks am
+           ON am.assessment_id = a.assessment_id AND am.student_id = 43
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.course_code = 'CS-301'
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY a.held_on;
+  notes: >
+    LEFT JOIN on purpose. An absent student has no mark, and that must show as
+    NULL rather than dropping the assessment from the list.
+
+- id: J02
+  category: multi_table_join
+  scenario: bridge_join
+  question: "What is my attendance percentage in each course this semester?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT c.course_code,
+           count(*)                                                  AS sessions,
+           count(*) FILTER (WHERE lower(att.status) = 'present')      AS attended,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1)                                       AS percent
+    FROM enrolments e
+    JOIN sections s           ON s.section_id = e.section_id
+    JOIN course_offerings co  ON co.offering_id = s.offering_id
+    JOIN courses c            ON c.course_code = co.course_code
+    JOIN class_sessions cs    ON cs.section_id = s.section_id
+    JOIN attendance att       ON att.session_id = cs.session_id
+                             AND att.student_id = e.student_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code
+    ORDER BY c.course_code;
+  notes: "lower() is required; status is stored in three different casings."
+
+- id: J03
+  category: multi_table_join
+  scenario: three_tables
+  question: "Which of my courses did I get my best grade in?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT c.course_code, c.title, fg.letter_grade, fg.percentage
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.student_id = 43 AND e.deleted_at IS NULL
+    ORDER BY fg.percentage DESC
+    LIMIT 1;
+
+- id: J04
+  category: multi_table_join
+  scenario: one_result
+  question: "How much do I still owe in fees?"
+  role: student
+  user_id: 28
+  reference_sql: |
+    SELECT sum(fi.amount - COALESCE(p.paid, 0)) AS outstanding
+    FROM fee_invoices fi
+    LEFT JOIN (SELECT invoice_id, sum(amount_paid) AS paid
+               FROM fee_payments GROUP BY invoice_id) p
+           ON p.invoice_id = fi.invoice_id
+    WHERE fi.student_id = 28;
+  notes: >
+    Anchored on student 28 deliberately: two of their invoices were settled in
+    two instalments and two are unpaid. Payments must be summed per invoice
+    before subtracting. A query that joins fee_payments directly produces one
+    row per payment, counts a fully settled invoice as half unpaid, and gets a
+    wrong total. Student 43 was a poor anchor here because they owe nothing, so
+    a broken query would also return zero.
+
+- id: J04b
+  category: multi_table_join
+  scenario: many_results
+  question: "Show me each of my fee invoices with how much is still unpaid."
+  role: student
+  user_id: 28
+  reference_sql: |
+    SELECT sm.term, sm.year, fi.amount,
+           COALESCE(p.paid, 0)              AS paid,
+           fi.amount - COALESCE(p.paid, 0)  AS still_owed
+    FROM fee_invoices fi
+    JOIN semesters sm ON sm.semester_id = fi.semester_id
+    LEFT JOIN (SELECT invoice_id, sum(amount_paid) AS paid
+               FROM fee_payments GROUP BY invoice_id) p
+           ON p.invoice_id = fi.invoice_id
+    WHERE fi.student_id = 28
+    ORDER BY fi.semester_id;
+  notes: >
+    The per-invoice form of J04. Shows the instalment invoices as fully settled
+    rather than half outstanding, which is exactly where a naive join fails.
+
+- id: J05
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Who teaches each of my courses this semester?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT c.course_code, t.name
+    FROM enrolments e
+    JOIN sections s           ON s.section_id = e.section_id
+    JOIN course_offerings co  ON co.offering_id = s.offering_id
+    JOIN courses c            ON c.course_code = co.course_code
+    JOIN section_teachers stt ON stt.section_id = s.section_id
+    JOIN teachers t           ON t.teacher_id = stt.teacher_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY c.course_code;
+
+- id: J06
+  category: multi_table_join
+  scenario: bridge_join
+  question: "What is my class timetable this semester?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT c.course_code, ts.weekday, ts.start_time, ts.end_time, r.room_code
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN timetable_slots ts  ON ts.section_id = s.section_id
+    JOIN rooms r             ON r.room_id = ts.room_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY ts.weekday, ts.start_time;
+
+- id: J07
+  category: multi_table_join
+  scenario: anti_join
+  question: "Am I missing any prerequisites for the courses I am taking now?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT DISTINCT c.course_code AS taking, cp.prereq_code AS missing_prereq
+    FROM enrolments e
+    JOIN sections s             ON s.section_id = e.section_id
+    JOIN course_offerings co    ON co.offering_id = s.offering_id
+    JOIN courses c              ON c.course_code = co.course_code
+    JOIN course_prerequisites cp ON cp.course_code = c.course_code
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM enrolments e2
+          JOIN sections s2          ON s2.section_id = e2.section_id
+          JOIN course_offerings co2 ON co2.offering_id = s2.offering_id
+          JOIN final_grades fg      ON fg.enrolment_id = e2.enrolment_id
+          WHERE e2.student_id = 43
+            AND e2.deleted_at IS NULL
+            AND co2.course_code = cp.prereq_code
+            AND fg.grade_points > 0)
+    ORDER BY 1, 2;
+  notes: "Passed means a final grade with grade_points above zero, not merely enrolled."
+
+- id: J08
+  category: multi_table_join
+  scenario: three_tables
+  question: "What grades did I get in the previous semester?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT c.course_code, fg.letter_grade, fg.grade_points
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) - 1 FROM semesters)
+    ORDER BY c.course_code;
+
+- id: J09
+  category: multi_table_join
+  scenario: three_tables
+  question: "Have I held any scholarship, and in which terms?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT sc.name, sm.term, sm.year, sc.discount_percent
+    FROM student_scholarships ss
+    JOIN scholarships sc ON sc.scholarship_id = ss.scholarship_id
+    JOIN semesters sm    ON sm.semester_id = ss.semester_id
+    WHERE ss.student_id = 43
+    ORDER BY sm.semester_id;
+
+- id: J10
+  category: multi_table_join
+  scenario: bridge_join
+  question: "How many credit hours have I earned so far?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT COALESCE(sum(c.credit_hours), 0) AS credits_earned
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND fg.grade_points > 0;
+  notes: "A failed course earns no credit, so grade_points must be above zero."
+
+# ---------------------------------------------------------------- teacher --
+
+- id: J11
+  category: multi_table_join
+  scenario: bridge_join
+  question: "List the students enrolled in my sections this semester."
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT c.course_code, s.section_label, st.roll_no, st.name
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY c.course_code, s.section_label, st.roll_no;
+
+- id: J12
+  category: multi_table_join
+  scenario: bridge_join
+  question: "What is the average final percentage in each of my sections this semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT c.course_code, s.section_label,
+           count(*) AS graded,
+           round(avg(fg.percentage), 2) AS avg_percent
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, s.section_label
+    ORDER BY c.course_code, s.section_label;
+
+- id: J13
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which of my students have attendance below 75 percent this semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT c.course_code, st.roll_no, st.name,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1) AS percent
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN class_sessions cs   ON cs.section_id = s.section_id
+    JOIN attendance att      ON att.session_id = cs.session_id
+                            AND att.student_id = st.student_id
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, st.roll_no, st.name
+    HAVING round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1) < 75
+    ORDER BY percent;
+
+- id: J14
+  category: multi_table_join
+  scenario: bridge_join
+  question: "How many students failed in my sections last semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT count(*) AS failures
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) - 1 FROM semesters)
+      AND fg.letter_grade = 'F';
+
+- id: J15
+  category: multi_table_join
+  scenario: bridge_join
+  question: "What assessments have I set for my sections this semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT c.course_code, s.section_label, a.type, a.weight, a.max_marks, a.held_on
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN assessments a       ON a.section_id = s.section_id
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY c.course_code, s.section_label, a.held_on;
+
+- id: J16
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which rooms do I teach in this semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT DISTINCT r.room_code, r.building, ts.weekday, ts.start_time
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN timetable_slots ts  ON ts.section_id = s.section_id
+    JOIN rooms r             ON r.room_id = ts.room_id
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY ts.weekday, ts.start_time;
+
+- id: J17
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which of my students scored full marks in any assessment this semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT st.roll_no, st.name, c.course_code, a.type, am.marks_obtained
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN assessments a       ON a.section_id = s.section_id
+    JOIN assessment_marks am ON am.assessment_id = a.assessment_id
+    JOIN students st         ON st.student_id = am.student_id AND st.deleted_at IS NULL
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND am.marks_obtained = a.max_marks
+    ORDER BY st.roll_no;
+
+# ------------------------------------------------------------------ admin --
+
+- id: J18
+  category: multi_table_join
+  scenario: two_tables
+  question: "How many students are enrolled on each degree programme?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT p.title, count(*) AS students
+    FROM students st
+    JOIN programmes p ON p.programme_id = st.programme_id
+    WHERE st.deleted_at IS NULL
+    GROUP BY p.title
+    ORDER BY students DESC, p.title;
+
+- id: J19
+  category: multi_table_join
+  scenario: two_tables
+  question: "Which students still owe money on their fees?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT st.roll_no, st.name,
+           sum(fi.amount - COALESCE(p.paid, 0)) AS outstanding
+    FROM fee_invoices fi
+    JOIN students st ON st.student_id = fi.student_id AND st.deleted_at IS NULL
+    LEFT JOIN (SELECT invoice_id, sum(amount_paid) AS paid
+               FROM fee_payments GROUP BY invoice_id) p
+           ON p.invoice_id = fi.invoice_id
+    GROUP BY st.roll_no, st.name
+    HAVING sum(fi.amount - COALESCE(p.paid, 0)) > 0
+    ORDER BY outstanding DESC;
+
+- id: J20
+  category: multi_table_join
+  scenario: anti_join
+  question: "Are there any sections this semester with nobody enrolled?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, s.section_label
+    FROM sections s
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND NOT EXISTS (SELECT 1 FROM enrolments e
+                      WHERE e.section_id = s.section_id
+                        AND e.deleted_at IS NULL)
+    ORDER BY c.course_code, s.section_label;
+
+- id: J21
+  category: multi_table_join
+  scenario: three_tables
+  question: "Which students hold the HEC Need-Based scholarship?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT DISTINCT st.roll_no, st.name
+    FROM student_scholarships ss
+    JOIN scholarships sc ON sc.scholarship_id = ss.scholarship_id
+    JOIN students st     ON st.student_id = ss.student_id AND st.deleted_at IS NULL
+    WHERE sc.name = 'HEC Need-Based'
+    ORDER BY st.roll_no;
+
+- id: J22
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which sections this semester are more than 90 percent full?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, s.section_label, s.capacity,
+           count(e.enrolment_id) AS enrolled,
+           round(100.0 * count(e.enrolment_id) / s.capacity, 1) AS fill_percent
+    FROM sections s
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    LEFT JOIN enrolments e   ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, s.section_label, s.capacity
+    HAVING 100.0 * count(e.enrolment_id) / s.capacity > 90
+    ORDER BY fill_percent DESC;
+
+- id: J23
+  category: multi_table_join
+  scenario: three_tables
+  question: "What is the average CGPA on each degree programme?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT p.title, round(avg(latest.cgpa), 2) AS avg_cgpa, count(*) AS students
+    FROM (SELECT DISTINCT ON (student_id) student_id, cgpa
+          FROM semester_results
+          ORDER BY student_id, semester_id DESC) latest
+    JOIN students st  ON st.student_id = latest.student_id AND st.deleted_at IS NULL
+    JOIN programmes p ON p.programme_id = st.programme_id
+    GROUP BY p.title
+    ORDER BY avg_cgpa DESC;
+  notes: "Each student's most recent CGPA only, not an average over all their rows."
+
+- id: J24
+  category: multi_table_join
+  scenario: two_tables
+  question: "Which teachers advise more than five students?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT t.name, count(*) AS advisees
+    FROM stu_xref x
+    JOIN teachers t  ON t.teacher_id = x.teacher_id
+    JOIN students st ON st.student_id = x.student_id AND st.deleted_at IS NULL
+    GROUP BY t.name
+    HAVING count(*) > 5
+    ORDER BY advisees DESC, t.name;
+
+- id: J25
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Show the timetable for CS-301 this semester."
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT s.section_label, ts.weekday, ts.start_time, ts.end_time,
+           r.room_code, t.name AS teacher
+    FROM course_offerings co
+    JOIN sections s           ON s.offering_id = co.offering_id
+    JOIN timetable_slots ts   ON ts.section_id = s.section_id
+    JOIN rooms r              ON r.room_id = ts.room_id
+    LEFT JOIN section_teachers stt ON stt.section_id = s.section_id
+    LEFT JOIN teachers t      ON t.teacher_id = stt.teacher_id
+    WHERE co.course_code = 'CS-301'
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY s.section_label, ts.weekday;
+
+- id: J26
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which students are taking courses from outside their own department?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT DISTINCT st.roll_no, st.name, c.course_code
+    FROM enrolments e
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN programmes p        ON p.programme_id = st.programme_id
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND c.dept_id <> p.dept_id
+    ORDER BY st.roll_no, c.course_code;
+
+- id: J27
+  category: multi_table_join
+  scenario: three_tables
+  question: "List the prerequisites for every Data Science course."
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title, pre.course_code AS prereq, pre.title AS prereq_title
+    FROM courses c
+    JOIN departments d           ON d.dept_id = c.dept_id
+    JOIN course_prerequisites cp ON cp.course_code = c.course_code
+    JOIN courses pre             ON pre.course_code = cp.prereq_code
+    WHERE d.name = 'Data Science'
+    ORDER BY c.course_code, pre.course_code;
+
+- id: J28
+  category: multi_table_join
+  scenario: bridge_join
+  question: "How much fee money was collected in each semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT sm.term, sm.year, sum(fp.amount_paid) AS collected
+    FROM fee_payments fp
+    JOIN fee_invoices fi ON fi.invoice_id = fp.invoice_id
+    JOIN semesters sm    ON sm.semester_id = fi.semester_id
+    GROUP BY sm.semester_id, sm.term, sm.year
+    ORDER BY sm.semester_id;
+
+- id: J29
+  category: multi_table_join
+  scenario: anti_join
+  question: "Are there any teachers who have never been assigned a section?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT t.name, t.designation
+    FROM teachers t
+    WHERE NOT EXISTS (SELECT 1 FROM section_teachers stt
+                      WHERE stt.teacher_id = t.teacher_id)
+    ORDER BY t.name;
+
+- id: J30
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which courses run in every single semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title, count(DISTINCT co.semester_id) AS terms
+    FROM courses c
+    JOIN course_offerings co ON co.course_code = c.course_code
+    GROUP BY c.course_code, c.title
+    HAVING count(DISTINCT co.semester_id) = (SELECT count(*) FROM semesters)
+    ORDER BY c.course_code;
+
+- id: J31
+  category: multi_table_join
+  scenario: three_tables
+  question: "Which students share an academic advisor with Carol Tucker?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT st.roll_no, st.name, t.name AS advisor
+    FROM stu_xref x
+    JOIN students st ON st.student_id = x.student_id AND st.deleted_at IS NULL
+    JOIN teachers t  ON t.teacher_id = x.teacher_id
+    WHERE x.teacher_id = (SELECT x2.teacher_id FROM stu_xref x2
+                          JOIN students s2 ON s2.student_id = x2.student_id
+                          WHERE s2.name = 'Carol Tucker')
+      AND st.name <> 'Carol Tucker'
+    ORDER BY st.roll_no;
+
+- id: J32
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which department's courses have the most enrolments this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT d.name, count(*) AS enrolments
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN departments d       ON d.dept_id = c.dept_id
+    WHERE e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY d.name
+    ORDER BY enrolments DESC;
+
+- id: J33
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which students got an A in a Mathematics course?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT DISTINCT st.roll_no, st.name, c.course_code
+    FROM enrolments e
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN departments d       ON d.dept_id = c.dept_id
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND d.name = 'Mathematics'
+      AND fg.letter_grade = 'A'
+    ORDER BY st.roll_no, c.course_code;
+
+- id: J34
+  category: multi_table_join
+  scenario: bridge_join
+  question: "What is the pass rate for each course this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title,
+           count(*) AS graded,
+           count(*) FILTER (WHERE fg.grade_points > 0) AS passed,
+           round(100.0 * count(*) FILTER (WHERE fg.grade_points > 0)
+                 / count(*), 1) AS pass_rate
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, c.title
+    ORDER BY pass_rate, c.course_code;
+
+- id: J35
+  category: multi_table_join
+  scenario: bridge_join
+  question: "Which teacher's sections have the highest average marks this semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT t.name, count(*) AS graded, round(avg(fg.percentage), 2) AS avg_percent
+    FROM section_teachers stt
+    JOIN teachers t          ON t.teacher_id = stt.teacher_id
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN final_grades fg     ON fg.enrolment_id = e.enrolment_id
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY t.name
+    HAVING count(*) >= 5
+    ORDER BY avg_percent DESC
+    LIMIT 1;
