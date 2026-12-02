@@ -437,6 +437,7 @@ def generate(conn) -> None:
                 section_meta[section_id] = {
                     "course_code": code,
                     "semester_id": semester_id,
+                    "offering_id": offering_id,
                     "capacity": capacity,
                     "teacher_id": teacher_id,
                 }
@@ -475,14 +476,23 @@ def generate(conn) -> None:
     for sid in range(1, N_STUDENTS + 1):
         meta = student_meta[sid]
         for semester_id in range(meta["first_sem"], len(SEMESTERS) + 1):
-            available = [
-                s for s in sections_by_semester.get(semester_id, [])
-                if seats_used[s] < section_meta[s]["capacity"]
-            ]
-            if not available:
+            # Group the term's sections by offering, so a student is never
+            # placed in two sections of the same course. Picking sections
+            # directly allowed exactly that, and the duplicate showed up as
+            # the same course listed twice in one semester.
+            by_offering: dict[int, list[int]] = {}
+            for s in sections_by_semester.get(semester_id, []):
+                if seats_used[s] < section_meta[s]["capacity"]:
+                    by_offering.setdefault(section_meta[s]["offering_id"],
+                                           []).append(s)
+            if not by_offering:
                 continue
+
             n_courses = rng.randint(*COURSES_PER_STUDENT_PER_SEMESTER)
-            chosen = rng.sample(available, k=min(n_courses, len(available)))
+            offerings_chosen = rng.sample(
+                sorted(by_offering), k=min(n_courses, len(by_offering))
+            )
+            chosen = [rng.choice(by_offering[o]) for o in offerings_chosen]
 
             for sec_id in chosen:
                 enrolment_id += 1

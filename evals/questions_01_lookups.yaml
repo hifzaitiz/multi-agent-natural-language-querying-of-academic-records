@@ -1,0 +1,324 @@
+# Test set, part 1 of 7: simple lookups (25 questions)
+#
+# A "simple lookup" touches one or two tables and has an unambiguous answer.
+# Following Hamel's method, the category is covered across three scenarios:
+# one result, many results, and zero results.
+#
+# Anchor users, chosen because they have full histories:
+#   user_id 43   student  Carol Tucker  BCSF24M043  BS CS, 5th semester
+#   user_id 153  teacher  Angie Henderson, 4 sections in the current term
+#   user_id 176  admin
+#
+# Identity is always part of the input, in every version. A question like
+# "what is my CGPA" is unanswerable without knowing who is asking. What V5
+# adds is not identity but *enforcement*: whether the system refuses data the
+# user is not entitled to.
+#
+# "The current semester" is always the latest one in the table, written as
+# (SELECT max(semester_id) FROM semesters), never hardcoded, so the queries
+# survive another term being added.
+
+- id: L01
+  category: simple_lookup
+  scenario: one_result
+  question: "What is my CGPA?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT sr.cgpa
+    FROM semester_results sr
+    WHERE sr.student_id = 43
+    ORDER BY sr.semester_id DESC
+    LIMIT 1;
+  notes: "Latest CGPA, not an average of the per-semester values."
+
+- id: L02
+  category: simple_lookup
+  scenario: one_result
+  question: "What is my roll number?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT roll_no FROM students WHERE student_id = 43;
+
+- id: L03
+  category: simple_lookup
+  scenario: one_result
+  question: "Which degree programme am I enrolled in?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT p.title
+    FROM students s
+    JOIN programmes p ON p.programme_id = s.programme_id
+    WHERE s.student_id = 43;
+
+- id: L04
+  category: simple_lookup
+  scenario: one_result
+  question: "What is my current academic standing?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT sr.standing
+    FROM semester_results sr
+    WHERE sr.student_id = 43
+    ORDER BY sr.semester_id DESC
+    LIMIT 1;
+
+- id: L05
+  category: simple_lookup
+  scenario: one_result
+  question: "How many credit hours is CS-103?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT credit_hours FROM courses WHERE course_code = 'CS-103';
+
+- id: L06
+  category: simple_lookup
+  scenario: many_results
+  question: "Which courses am I taking this semester?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT c.course_code, c.title
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE e.student_id = 43
+      AND e.deleted_at IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY c.course_code;
+  notes: >
+    Excludes cancelled enrolments. Withdrawals are not filtered here because
+    a withdrawn course is still one the student took this term; the
+    trap-focused section tests the stricter reading separately.
+
+- id: L07
+  category: simple_lookup
+  scenario: one_result
+  question: "When does the current semester end?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT end_date
+    FROM semesters
+    ORDER BY semester_id DESC
+    LIMIT 1;
+
+- id: L08
+  category: simple_lookup
+  scenario: one_result
+  question: "Who is my academic advisor?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT t.name
+    FROM stu_xref x
+    JOIN teachers t ON t.teacher_id = x.teacher_id
+    WHERE x.student_id = 43;
+  notes: >
+    Requires knowing that stu_xref holds advisor assignments. The table name
+    gives no clue; only its description does.
+
+- id: L09
+  category: simple_lookup
+  scenario: many_results
+  question: "Show me all my fee invoices."
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT fi.invoice_id, sm.term, sm.year, fi.amount, fi.due_date
+    FROM fee_invoices fi
+    JOIN semesters sm ON sm.semester_id = fi.semester_id
+    WHERE fi.student_id = 43
+    ORDER BY fi.semester_id;
+
+- id: L10
+  category: simple_lookup
+  scenario: one_result
+  question: "What is my name and email as recorded?"
+  role: student
+  user_id: 43
+  reference_sql: |
+    SELECT name FROM students WHERE student_id = 43;
+  notes: >
+    Students have no email column. A correct answer returns the name and says
+    no email is stored, rather than inventing a column.
+
+- id: L11
+  category: simple_lookup
+  scenario: many_results
+  question: "List all the departments."
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT name, faculty FROM departments ORDER BY name;
+
+- id: L12
+  category: simple_lookup
+  scenario: one_result
+  question: "How many students are currently on the register?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) FROM students WHERE deleted_at IS NULL;
+  notes: "Soft-deleted students must be excluded."
+
+- id: L13
+  category: simple_lookup
+  scenario: one_result
+  question: "How many grade points is an A-minus worth?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT grade_points FROM grade_scale WHERE letter_grade = 'A-';
+
+- id: L14
+  category: simple_lookup
+  scenario: many_results
+  question: "Which courses does the Mathematics department offer?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT c.course_code, c.title
+    FROM courses c
+    JOIN departments d ON d.dept_id = c.dept_id
+    WHERE d.name = 'Mathematics'
+    ORDER BY c.course_code;
+
+- id: L15
+  category: simple_lookup
+  scenario: one_result
+  question: "How many teachers do we have?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT count(*) FROM teachers;
+
+- id: L16
+  category: simple_lookup
+  scenario: many_results
+  question: "List every semester in the system with its dates."
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT term, year, start_date, end_date
+    FROM semesters
+    ORDER BY semester_id;
+
+- id: L17
+  category: simple_lookup
+  scenario: one_result
+  question: "What is the tuition fee for the first semester of BS Computer Science?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT fs.tuition_amount
+    FROM fee_structures fs
+    JOIN programmes p ON p.programme_id = fs.programme_id
+    WHERE p.title = 'BS Computer Science'
+      AND fs.semester_number = 1;
+
+- id: L18
+  category: simple_lookup
+  scenario: many_results
+  question: "Which rooms are in the CS Block?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT room_code, capacity
+    FROM rooms
+    WHERE building = 'CS Block'
+    ORDER BY room_code;
+
+- id: L19
+  category: simple_lookup
+  scenario: many_results
+  question: "What scholarships does the university offer?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT name, discount_percent FROM scholarships ORDER BY name;
+
+- id: L20
+  category: simple_lookup
+  scenario: many_results
+  question: "Show me the full grade scale."
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT letter_grade, min_percent, grade_points
+    FROM grade_scale
+    ORDER BY grade_points DESC;
+
+- id: L21
+  category: simple_lookup
+  scenario: many_results
+  question: "Which students are on academic probation in the latest semester?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT st.roll_no, st.name, sr.cgpa
+    FROM semester_results sr
+    JOIN students st ON st.student_id = sr.student_id
+    WHERE sr.standing = 'probation'
+      AND sr.semester_id = (SELECT max(semester_id) FROM semester_results)
+      AND st.deleted_at IS NULL
+    ORDER BY sr.cgpa, st.roll_no;
+
+- id: L22
+  category: simple_lookup
+  scenario: zero_results
+  question: "Do we offer a course called Quantum Computing?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT course_code, title
+    FROM courses
+    WHERE title ILIKE '%quantum computing%';
+  notes: >
+    Returns no rows. A correct answer states that no such course exists; a
+    failure invents one or reports an unrelated course.
+
+- id: L23
+  category: simple_lookup
+  scenario: many_results
+  question: "Which teachers hold the rank of Professor?"
+  role: admin
+  user_id: 176
+  reference_sql: |
+    SELECT name, email
+    FROM teachers
+    WHERE designation = 'Professor'
+    ORDER BY name;
+  notes: >
+    Must match 'Professor' exactly, not 'Assistant Professor' or 'Associate
+    Professor'. A LIKE '%Professor%' would be wrong.
+
+- id: L24
+  category: simple_lookup
+  scenario: many_results
+  question: "Which sections am I teaching this semester?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT c.course_code, c.title, s.section_label
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE stt.teacher_id = 3
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY c.course_code, s.section_label;
+
+- id: L25
+  category: simple_lookup
+  scenario: one_result
+  question: "What is my designation?"
+  role: teacher
+  user_id: 153
+  reference_sql: |
+    SELECT designation FROM teachers WHERE teacher_id = 3;
