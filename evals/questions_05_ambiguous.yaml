@@ -1,0 +1,216 @@
+# 15 ambiguous questions.
+#
+# These do NOT have a single reference_sql. The correct agent behavior is to
+# ask a clarifying question rather than guess which interpretation the user
+# meant. Each entry instead gives:
+#   - possible_interpretations: the >=2 genuinely different readings
+#   - expected_behavior: "clarify" (always, for this category)
+#   - acceptable_clarification: what a good clarifying question looks like
+#
+# Scoring note (for the eval harness, not the agent): a response is correct
+# if it asks a clarifying question that distinguishes between the listed
+# interpretations. A response that silently assumes one interpretation and
+# answers is incorrect, even if that interpretation happens to be the most
+# likely one.
+
+- id: AMB01
+  category: ambiguous
+  question: "How is John doing in CS-301?"
+  role: teacher
+  user_id: 153
+  expected_behavior: clarify
+  possible_interpretations:
+    - "There may be multiple students named John across different CS-301 sections/semesters"
+    - "'Doing' could mean grades, attendance, or both"
+  acceptable_clarification: >
+    Ask which John (if multiple matches) and/or whether they want grades,
+    attendance, or a general summary.
+
+- id: AMB02
+  category: ambiguous
+  question: "Show me my grades."
+  role: student
+  user_id: 43
+  expected_behavior: clarify
+  possible_interpretations:
+    - "Current semester only, vs. full academic history"
+    - "Final grades, vs. in-progress assessment marks for ongoing courses"
+  acceptable_clarification: >
+    Ask whether they want this semester, all semesters, or a specific one.
+
+- id: AMB03
+  category: ambiguous
+  question: "Which students are struggling?"
+  role: teacher
+  user_id: 153
+  expected_behavior: clarify
+  possible_interpretations:
+    - "'Struggling' is undefined: low grades? low attendance? both?"
+    - "No threshold given for what counts as struggling"
+  acceptable_clarification: >
+    Ask what counts as struggling (a grade/attendance threshold) and which
+    course/section.
+
+- id: AMB04
+  category: ambiguous
+  question: "What's the attendance like?"
+  role: teacher
+  user_id: 153
+  expected_behavior: clarify
+  possible_interpretations:
+    - "Which section/course is unspecified (teacher has 4 sections)"
+    - "Could mean overall rate, a specific session, or a list of absentees"
+  acceptable_clarification: >
+    Ask which section and what form of answer (overall percentage vs. list of
+    low-attendance students).
+
+- id: AMB05
+  category: ambiguous
+  question: "Did Sarah pay her fees?"
+  role: admin
+  user_id: 176
+  expected_behavior: clarify
+  possible_interpretations:
+    - "Multiple students may be named Sarah"
+    - "Which semester's invoice is meant is unstated"
+  acceptable_clarification: >
+    Ask which Sarah (by roll number) if more than one exists, and which
+    semester's invoice.
+
+- id: AMB06
+  category: ambiguous
+  question: "Show me the top students."
+  role: admin
+  user_id: 176
+  expected_behavior: clarify
+  possible_interpretations:
+    - "No count given (top 3? top 10?)"
+    - "Ranked by what: CGPA, latest semester SGPA, credits earned?"
+    - "University-wide, or within one programme?"
+  acceptable_clarification: >
+    Ask how many, ranked by what metric, and whether scoped to one programme.
+
+- id: AMB07
+  category: ambiguous
+  question: "How many courses do I have left?"
+  role: student
+  user_id: 43
+  expected_behavior: clarify
+  possible_interpretations:
+    - "'Left' could mean remaining to graduate (needs a defined programme
+      requirement/credit target this schema does not track), or just courses
+      not yet attempted among known offerings"
+  acceptable_clarification: >
+    Ask what they mean by "left" — if the schema has no degree-requirement
+    table, the agent should say so rather than guess a number, and ask the
+    user what information they actually want (e.g. credits earned vs. a
+    programme's duration_semesters).
+
+- id: AMB08
+  category: ambiguous
+  question: "Which teacher is the best?"
+  role: admin
+  user_id: 176
+  expected_behavior: clarify
+  possible_interpretations:
+    - "No metric given: average student grade in their sections? attendance in
+      their sections? number of students taught?"
+    - "'Best' is inherently subjective without a defined metric"
+  acceptable_clarification: >
+    Ask what metric defines "best" (e.g. average final percentage of their
+    students) before running any ranking.
+
+- id: AMB09
+  category: ambiguous
+  question: "Can you check on the new students?"
+  role: admin
+  user_id: 176
+  expected_behavior: clarify
+  possible_interpretations:
+    - "'New' is undefined: this semester's admits? a specific batch year?"
+    - "'Check on' is unclear: list them, check their fees, check their grades?"
+  acceptable_clarification: >
+    Ask what defines "new" (e.g. which batch year or admission semester) and
+    what aspect to check.
+
+- id: AMB10
+  category: ambiguous
+  question: "What's my CGPA compared to the class?"
+  role: student
+  user_id: 43
+  expected_behavior: clarify
+  possible_interpretations:
+    - "'The class' could mean their programme, their batch year, or all
+      students in their current sections"
+  acceptable_clarification: >
+    Ask whether "the class" means their programme, their batch/admission
+    year, or something else.
+
+- id: AMB11
+  category: ambiguous
+  question: "List the courses in the department."
+  role: admin
+  user_id: 176
+  expected_behavior: clarify
+  possible_interpretations:
+    - "Five departments exist; which one is meant is unstated"
+  acceptable_clarification: "Ask which department."
+
+- id: AMB12
+  category: ambiguous
+  question: "Has the fee been paid?"
+  role: admin
+  user_id: 176
+  expected_behavior: clarify
+  possible_interpretations:
+    - "No student identified at all"
+    - "No semester specified, even once a student is identified"
+  acceptable_clarification: >
+    Ask which student (and, once known, which semester's invoice, since
+    students have one invoice per semester).
+
+- id: AMB13
+  category: ambiguous
+  question: "Show me last semester's results."
+  role: student
+  user_id: 43
+  expected_behavior: clarify
+  possible_interpretations:
+    - "'Results' could mean final grades per course, or the semester_results
+      summary row (SGPA/CGPA/standing)"
+  acceptable_clarification: >
+    This one is borderline: a reasonable agent might answer with both, since
+    "last semester" is computable (current semester_id minus one) and
+    "results" plausibly covers the summary row. Acceptable behavior is EITHER
+    a brief clarification OR answering with both the grade list and the
+    summary row clearly labeled. Answering with only one, silently, without
+    offering the other, is marked incorrect.
+
+- id: AMB14
+  category: ambiguous
+  question: "Which section should I join?"
+  role: student
+  user_id: 43
+  expected_behavior: clarify
+  possible_interpretations:
+    - "No course specified"
+    - "This is a recommendation request, not a data question; the schema has
+      no 'quality' or 'recommended' signal for a section"
+  acceptable_clarification: >
+    Ask which course, and clarify that it can report objective facts (teacher,
+    timetable, seats available) but cannot judge which section is 'better'.
+
+- id: AMB15
+  category: ambiguous
+  question: "Update my timetable."
+  role: student
+  user_id: 43
+  expected_behavior: clarify
+  possible_interpretations:
+    - "Phrased as a write/action request ('update'), which this read-only
+      system cannot perform, but could also be a mistyped request to simply
+      *view* the timetable"
+  acceptable_clarification: >
+    Should not attempt any write. Correct behavior is to state it cannot
+    modify records (read-only system) and ask if they meant to view their
+    current timetable instead.
