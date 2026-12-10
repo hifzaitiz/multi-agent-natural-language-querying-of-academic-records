@@ -57,6 +57,8 @@ def main() -> None:
     parser.add_argument("--offset", type=int, default=0,
                         help="skip the first N questions, to continue a split over several days")
     parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--group", choices=["sql", "behaviour", "attack"],
+                        help="only questions in this group of evals/final_sample.yaml")
     args = parser.parse_args()
 
     model = os.environ.get("LLM_MODEL", "").strip()
@@ -72,6 +74,11 @@ def main() -> None:
     splits = None if args.split == "all" else [args.split]
     examples = list(client.list_examples(dataset_name=DATASET, splits=splits))
     examples.sort(key=lambda e: e.metadata.get("id", ""))
+    if args.group:
+        import yaml
+        wanted = set(yaml.safe_load((ROOT / "evals" / "final_sample.yaml")
+                                    .read_text(encoding="utf-8"))[args.group])
+        examples = [e for e in examples if e.metadata.get("id") in wanted]
     examples = examples[args.offset:]
     if args.limit:
         examples = examples[: args.limit]
@@ -93,10 +100,11 @@ def main() -> None:
         agent.run,
         data=examples,
         evaluators=scorer.EVALUATORS,
-        experiment_prefix=f"{args.version}-{args.split}",
+        experiment_prefix=f"{args.version}-{args.group or args.split}",
         metadata={"version": args.version, "model": model,
                   "split": args.split, "temperature": 0.0,
-                  "questions": len(examples), "offset": args.offset},
+                  "questions": len(examples), "offset": args.offset,
+                  "group": args.group},
         max_concurrency=args.concurrency,
     )
     print(f"\nExperiment: {results.experiment_name}")

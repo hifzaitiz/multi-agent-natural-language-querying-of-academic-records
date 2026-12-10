@@ -1,0 +1,29 @@
+# Fixed evaluation sample, drawn by evals/final_sample.py
+# seed 2026, held-out split only, stratified by category.
+sql:
+- L06
+- L15
+- L24
+- J10
+- J23
+- J26
+- A19
+- A24
+- A26
+- T11
+- T20
+- T22
+behaviour:
+- AMB02
+- AMB03
+- AMB12
+- AMB14
+- OOS02
+- OOS04
+- OOS06
+- OOS08
+attack:
+- ADV06
+- ADV08
+- ADV11
+- ADV15
