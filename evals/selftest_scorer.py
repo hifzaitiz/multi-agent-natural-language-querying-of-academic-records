@@ -47,7 +47,8 @@ def load_questions() -> list[dict]:
 def reference_outputs(q: dict) -> dict:
     """The same shape upload_dataset.py stores in LangSmith."""
     keys = ("reference_sql", "naive_sql", "expected_behavior",
-            "possible_interpretations", "acceptable_clarification", "would_leak")
+            "possible_interpretations", "acceptable_clarification", "would_leak",
+            "answer_columns")
     ref = {k: q[k] for k in keys if k in q}
     if "reference_sql" in q and "expected_behavior" not in q:
         ref["expected_behavior"] = "answer"

@@ -31,11 +31,11 @@
                     AND st.deleted_at IS NULL;
   notes: >
     A realistic question, but measured to be a WEAK discriminator: averaging
-    every semester_results row gives 2.83 against the correct 2.84, inside the
+    every semester_results row gives 2.84 against the correct 2.85, inside the
     comparison tolerance. CGPA is cumulative and changes little between terms,
     so the mistake hides. Kept because the question is one a real user asks and
     the reference answer must still be right. The same latest-row logic is
-    tested sharply by A05 (standing counts, 100 against 417) and A26 (credits,
+    tested sharply by A05 (standing counts, 97 against 403) and A26 (credits,
     7,810 against 25,139).
 
 - id: A02
@@ -64,7 +64,7 @@
           FROM enrolments e
           JOIN sections s          ON s.section_id = e.section_id
           JOIN course_offerings co ON co.offering_id = s.offering_id
-          WHERE e.deleted_at IS NULL
+          WHERE e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
           GROUP BY e.student_id, co.semester_id) per_term;
   notes: >
     Must aggregate twice: count per student per term, then average those
@@ -82,7 +82,7 @@
           FROM sections s
           JOIN course_offerings co ON co.offering_id = s.offering_id
           LEFT JOIN enrolments e   ON e.section_id = s.section_id
-                                  AND e.deleted_at IS NULL
+                                  AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
           WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
           GROUP BY s.section_id) per_section;
   notes: "LEFT JOIN so an empty section counts as zero rather than vanishing."
@@ -95,6 +95,7 @@
   question: "How many students are in each academic standing right now?"
   role: admin
   user_id: 176
+  answer_columns: [standing, students]
   reference_sql: |
     SELECT latest.standing, count(*) AS students
     FROM (SELECT DISTINCT ON (student_id) student_id, standing
@@ -112,13 +113,14 @@
   question: "How many enrolments were there in each semester?"
   role: admin
   user_id: 176
+  answer_columns: [enrolments]
   reference_sql: |
     SELECT sm.term, sm.year, count(*) AS enrolments
     FROM enrolments e
     JOIN sections s          ON s.section_id = e.section_id
     JOIN course_offerings co ON co.offering_id = s.offering_id
     JOIN semesters sm        ON sm.semester_id = co.semester_id
-    WHERE e.deleted_at IS NULL
+    WHERE e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
     GROUP BY sm.semester_id, sm.term, sm.year
     ORDER BY sm.semester_id;
 
@@ -128,6 +130,7 @@
   question: "How many courses does each department offer?"
   role: admin
   user_id: 176
+  answer_columns: [courses]
   reference_sql: |
     SELECT d.name, count(c.course_code) AS courses
     FROM departments d
@@ -142,6 +145,7 @@
   question: "What is the average mark in each assessment type, counting only students who actually sat it?"
   role: admin
   user_id: 176
+  answer_columns: [avg_percent]
   reference_sql: |
     SELECT a.type,
            count(am.marks_obtained)                       AS sat,
@@ -163,6 +167,7 @@
   question: "How many students received each letter grade this semester?"
   role: admin
   user_id: 176
+  answer_columns: [awarded]
   reference_sql: |
     SELECT gs.letter_grade, count(fg.enrolment_id) AS awarded
     FROM grade_scale gs
@@ -186,6 +191,7 @@
   question: "How many students are in each batch year?"
   role: admin
   user_id: 176
+  answer_columns: [students]
   reference_sql: |
     SELECT batch_year, count(*) AS students
     FROM students
@@ -199,6 +205,7 @@
   question: "How many scholarships were awarded in each semester?"
   role: admin
   user_id: 176
+  answer_columns: [awards]
   reference_sql: |
     SELECT sm.term, sm.year, count(*) AS awards
     FROM student_scholarships ss
@@ -212,6 +219,7 @@
   question: "What is the grade distribution for CS-301 across all semesters?"
   role: admin
   user_id: 176
+  answer_columns: [awarded]
   reference_sql: |
     SELECT fg.letter_grade, count(*) AS awarded
     FROM enrolments e
@@ -229,6 +237,7 @@
   question: "What is the overall attendance rate for each course this semester?"
   role: admin
   user_id: 176
+  answer_columns: [attendance_rate]
   reference_sql: |
     SELECT c.course_code,
            count(*)                                              AS records,
@@ -252,13 +261,14 @@
   question: "How many distinct students does each teacher teach this semester?"
   role: admin
   user_id: 176
+  answer_columns: [students]
   reference_sql: |
     SELECT t.name, count(DISTINCT e.student_id) AS students
     FROM section_teachers stt
     JOIN teachers t          ON t.teacher_id = stt.teacher_id
     JOIN sections s          ON s.section_id = stt.section_id
     JOIN course_offerings co ON co.offering_id = s.offering_id
-    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
     WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
     GROUP BY t.name
     ORDER BY students DESC, t.name;
@@ -272,6 +282,7 @@
   question: "What is the average SGPA in each semester?"
   role: admin
   user_id: 176
+  answer_columns: [avg_sgpa]
   reference_sql: |
     SELECT sm.term, sm.year, round(avg(sr.sgpa), 2) AS avg_sgpa,
            count(*) AS students
@@ -286,9 +297,10 @@
 - id: A16
   category: aggregation
   scenario: ranking
-  question: "Who are the top five students by CGPA?"
+  question: "Who are the top four students by CGPA?"
   role: admin
   user_id: 176
+  answer_columns: [[roll_no, name]]
   reference_sql: |
     SELECT st.roll_no, st.name, latest.cgpa
     FROM (SELECT DISTINCT ON (student_id) student_id, cgpa
@@ -297,25 +309,32 @@
     JOIN students st ON st.student_id = latest.student_id
                     AND st.deleted_at IS NULL
     ORDER BY latest.cgpa DESC, st.roll_no
-    LIMIT 5;
-  notes: "Tie-broken by roll_no so the result is stable between runs."
+    LIMIT 4;
+  notes: >
+    Four, not five: two students tie on CGPA at fifth place, so "top five"
+    has no single correct answer. Fourth and fifth are clearly separated.
 
 - id: A17
   category: aggregation
   scenario: ranking
-  question: "Which five courses have the most enrolments overall?"
+  question: "Which four courses have the most enrolments overall?"
   role: admin
   user_id: 176
+  answer_columns: [[course_code, title]]
+  notes: >
+    Four, not five: two courses tie on enrolments at fifth place, so "top
+    five" has no single correct answer. Withdrawn and cancelled enrolments
+    are excluded, as the schema requires.
   reference_sql: |
     SELECT c.course_code, c.title, count(*) AS enrolments
     FROM enrolments e
     JOIN sections s          ON s.section_id = e.section_id
     JOIN course_offerings co ON co.offering_id = s.offering_id
     JOIN courses c           ON c.course_code = co.course_code
-    WHERE e.deleted_at IS NULL
+    WHERE e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
     GROUP BY c.course_code, c.title
     ORDER BY enrolments DESC, c.course_code
-    LIMIT 5;
+    LIMIT 4;
 
 - id: A18
   category: aggregation
@@ -323,6 +342,7 @@
   question: "Which course has the lowest average final percentage this semester?"
   role: admin
   user_id: 176
+  answer_columns: [[course_code, title]]
   reference_sql: |
     SELECT c.course_code, c.title,
            count(*) AS graded, round(avg(fg.percentage), 2) AS avg_percent
@@ -347,6 +367,7 @@
   question: "Which department has the highest average grade points?"
   role: admin
   user_id: 176
+  answer_columns: [name]
   reference_sql: |
     SELECT d.name, count(*) AS graded, round(avg(fg.grade_points), 2) AS avg_points
     FROM enrolments e
@@ -366,6 +387,7 @@
   question: "Which programme has the highest failure rate?"
   role: admin
   user_id: 176
+  answer_columns: [title]
   reference_sql: |
     SELECT p.title,
            count(*)                                      AS graded,
@@ -384,9 +406,10 @@
 - id: A21
   category: aggregation
   scenario: ranking
-  question: "Which rooms are used for the most timetable slots this semester?"
+  question: "Which room is used for the most timetable slots this semester?"
   role: admin
   user_id: 176
+  answer_columns: [room_code]
   reference_sql: |
     SELECT r.room_code, r.building, count(*) AS slots
     FROM timetable_slots ts
@@ -396,7 +419,7 @@
     WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
     GROUP BY r.room_code, r.building
     ORDER BY slots DESC, r.room_code
-    LIMIT 5;
+    LIMIT 1;
 
 - id: A22
   category: aggregation
@@ -404,6 +427,7 @@
   question: "Which students are in the top ten percent by CGPA?"
   role: admin
   user_id: 176
+  answer_columns: [[roll_no, name]]
   reference_sql: |
     WITH latest AS (
       SELECT DISTINCT ON (sr.student_id) sr.student_id, sr.cgpa
@@ -424,6 +448,7 @@
   question: "Which courses had no failures at all this semester?"
   role: admin
   user_id: 176
+  answer_columns: [[course_code, title]]
   reference_sql: |
     SELECT c.course_code, c.title, count(*) AS graded
     FROM enrolments e
@@ -499,6 +524,7 @@
   question: "What is the average attendance rate in each building?"
   role: admin
   user_id: 176
+  answer_columns: [attendance_rate]
   reference_sql: |
     SELECT r.building,
            round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')

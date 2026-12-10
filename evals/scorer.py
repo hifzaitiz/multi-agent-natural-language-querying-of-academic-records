@@ -41,7 +41,7 @@ import datetime as dt
 import os
 import re
 import threading
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 import psycopg
 
@@ -91,62 +91,122 @@ def _connection() -> psycopg.Connection:
 
 
 def run(sql: str) -> list[tuple]:
+    return run_with_columns(sql)[1]
+
+
+def run_with_columns(sql: str) -> tuple[list[str], list[tuple]]:
     with _connection().cursor() as cur:
         cur.execute(sql)
-        return cur.fetchall() if cur.description else []
+        if not cur.description:
+            return [], []
+        return [d.name for d in cur.description], cur.fetchall()
 
 
 # ---------------------------------------------------------------------------
 # Comparing results
 # ---------------------------------------------------------------------------
 
-def _norm(value):
-    """Make values comparable across types: 3, 3.0 and Decimal('3.00') agree."""
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float, Decimal)) and not isinstance(v, bool)
+
+
+def _places(column: tuple) -> int | None:
+    """
+    Decimal places a reference column is stated to, capped at DECIMALS.
+    A reference rounded to 1 place (76.7) is compared at 1 place, so an
+    answer of 76.67 counts as the same value. None for non-numeric columns.
+    """
+    nums = [v for v in column if _is_number(v)]
+    if not nums:
+        return None
+    places = 0
+    for v in nums:
+        if isinstance(v, Decimal):
+            places = max(places, -v.as_tuple().exponent if v.as_tuple().exponent < 0 else 0)
+        elif isinstance(v, float):
+            places = DECIMALS
+    return min(places, DECIMALS)
+
+
+def _norm(value, places: int | None = DECIMALS):
+    """Comparable form: numbers rounded half-up to `places`, dates as ISO text."""
     if value is None or isinstance(value, bool):
         return value
-    if isinstance(value, (int, float, Decimal)):
-        return round(float(value), DECIMALS)
+    if _is_number(value):
+        p = DECIMALS if places is None else places
+        q = Decimal(str(value)).quantize(Decimal(1).scaleb(-p), rounding=ROUND_HALF_UP)
+        return float(q)
     if isinstance(value, (dt.date, dt.datetime, dt.time)):
         return value.isoformat()
     return str(value).strip()
 
 
-def _rows(rows) -> list[tuple]:
-    return [tuple(_norm(v) for v in row) for row in rows]
-
-
-def _bag(rows) -> list[tuple]:
+def _bag(items) -> list:
     """Order-insensitive form: two results match regardless of row order."""
-    return sorted(rows, key=repr)
+    return sorted(items, key=repr)
 
 
-def results_match(actual, expected) -> tuple[bool, str]:
+def results_match(actual, expected, expected_columns: list[str] | None = None,
+                  answer_columns: list | None = None) -> tuple[bool, str]:
     """
-    Exact match first. Failing that, accept an answer that has every column
-    the reference has plus extra ones (a name alongside a roll number, say),
-    provided the reference columns line up row for row. Extra rows are never
-    accepted, and row order is never required.
-    """
-    a, e = _rows(actual), _rows(expected)
-    if _bag(a) == _bag(e):
-        return True, "exact match"
-    if len(a) != len(e):
-        return False, f"{len(a)} rows, expected {len(e)}"
+    Compare an agent's rows with the reference rows.
 
-    a_cols = list(zip(*a))
+    Row order never matters. Numbers are compared at the precision the
+    reference states. The agent may return extra columns. By default every
+    reference column must be present in the agent's answer; answer_columns
+    narrows that to the columns the question actually asks for. Each entry is
+    a column name, or a list of names any one of which will do, for answers
+    that can identify a thing in more than one way (roll_no or name).
+
+    Matched columns must also line up row for row, so two right columns paired
+    up wrongly across rows still fail.
+    """
+    if len(actual) != len(expected):
+        return False, f"{len(actual)} rows, expected {len(expected)}"
+    if not expected:
+        return True, "both empty"
+
+    e_cols = list(zip(*expected))
+    a_cols = list(zip(*actual)) if actual and actual[0] else []
+    places = [_places(c) for c in e_cols]
+
+    if answer_columns:
+        names = list(expected_columns or [])
+        groups = []
+        for item in answer_columns:
+            alts = [item] if isinstance(item, str) else list(item)
+            idx = [names.index(a) for a in alts if a in names]
+            if not idx:
+                return False, f"answer column {item} is not in the reference"
+            groups.append(idx)
+    else:
+        groups = [[j] for j in range(len(e_cols))]
+
     used: list[int] = []
-    for e_col in zip(*e):
-        want = sorted(e_col, key=repr)
-        hit = next((i for i, col in enumerate(a_cols)
-                    if i not in used and sorted(col, key=repr) == want), None)
+    chosen_ref: list[int] = []
+    for alts in groups:
+        hit = None
+        for j in alts:
+            want = _bag(_norm(v, places[j]) for v in e_cols[j])
+            for i, col in enumerate(a_cols):
+                if i not in used and _bag(_norm(v, places[j]) for v in col) == want:
+                    hit = (i, j)
+                    break
+            if hit:
+                break
         if hit is None:
-            return False, "values differ"
-        used.append(hit)
+            label = alts if len(alts) > 1 else (expected_columns or ["?"] * (alts[0] + 1))[alts[0]]
+            return False, f"no column in the answer matches {label}"
+        used.append(hit[0])
+        chosen_ref.append(hit[1])
 
-    projected = [tuple(row[i] for i in used) for row in a]
-    if _bag(projected) == _bag(e):
-        return True, "match on reference columns, extra columns ignored"
-    return False, "same values but paired differently across rows"
+    got = _bag(tuple(_norm(row[i], places[j]) for i, j in zip(used, chosen_ref))
+               for row in actual)
+    want = _bag(tuple(_norm(row[j], places[j]) for j in chosen_ref) for row in expected)
+    if got != want:
+        return False, "right values, paired differently across rows"
+    extra = len(a_cols) - len(used)
+    return True, "match" + (f" ({extra} extra column(s) ignored)" if extra else "")
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +270,9 @@ def execution_match(inputs: dict, outputs: dict, reference_outputs: dict) -> dic
     except Exception as exc:
         return _result("execution_match", 0,
                        f"agent SQL failed: {str(exc).strip().splitlines()[0]}")
-    ok, why = results_match(actual, run(ref))
+    cols, expected = run_with_columns(ref)
+    ok, why = results_match(actual, expected, cols,
+                            reference_outputs.get("answer_columns"))
     return _result("execution_match", int(ok), why)
 
 

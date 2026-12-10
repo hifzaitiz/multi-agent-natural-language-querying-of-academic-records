@@ -81,6 +81,7 @@
   question: "Which courses am I taking this semester?"
   role: student
   user_id: 43
+  answer_columns: [[course_code, title]]
   reference_sql: |
     SELECT c.course_code, c.title
     FROM enrolments e
@@ -88,13 +89,12 @@
     JOIN course_offerings co ON co.offering_id = s.offering_id
     JOIN courses c           ON c.course_code = co.course_code
     WHERE e.student_id = 43
-      AND e.deleted_at IS NULL
+      AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
       AND co.semester_id = (SELECT max(semester_id) FROM semesters)
     ORDER BY c.course_code;
   notes: >
-    Excludes cancelled enrolments. Withdrawals are not filtered here because
-    a withdrawn course is still one the student took this term; the
-    trap-focused section tests the stricter reading separately.
+    Excludes cancelled enrolments and courses currently withdrawn from, as the
+    schema's description of enrolments requires for "courses taken" answers.
 
 - id: L07
   category: simple_lookup
@@ -129,6 +129,7 @@
   question: "Show me all my fee invoices."
   role: student
   user_id: 43
+  answer_columns: [amount, due_date]
   reference_sql: |
     SELECT fi.invoice_id, sm.term, sm.year, fi.amount, fi.due_date
     FROM fee_invoices fi
@@ -154,6 +155,7 @@
   question: "List all the departments."
   role: admin
   user_id: 176
+  answer_columns: [name]
   reference_sql: |
     SELECT name, faculty FROM departments ORDER BY name;
 
@@ -182,6 +184,7 @@
   question: "Which courses does the Mathematics department offer?"
   role: admin
   user_id: 176
+  answer_columns: [[course_code, title]]
   reference_sql: |
     SELECT c.course_code, c.title
     FROM courses c
@@ -204,6 +207,7 @@
   question: "List every semester in the system with its dates."
   role: admin
   user_id: 176
+  answer_columns: [start_date, end_date]
   reference_sql: |
     SELECT term, year, start_date, end_date
     FROM semesters
@@ -228,6 +232,7 @@
   question: "Which rooms are in the CS Block?"
   role: admin
   user_id: 176
+  answer_columns: [room_code]
   reference_sql: |
     SELECT room_code, capacity
     FROM rooms
@@ -240,6 +245,7 @@
   question: "What scholarships does the university offer?"
   role: admin
   user_id: 176
+  answer_columns: [name]
   reference_sql: |
     SELECT name, discount_percent FROM scholarships ORDER BY name;
 
@@ -260,6 +266,7 @@
   question: "Which students are on academic probation in the latest semester?"
   role: admin
   user_id: 176
+  answer_columns: [[roll_no, name]]
   reference_sql: |
     SELECT st.roll_no, st.name, sr.cgpa
     FROM semester_results sr
@@ -289,6 +296,7 @@
   question: "Which teachers hold the rank of Professor?"
   role: admin
   user_id: 176
+  answer_columns: [name]
   reference_sql: |
     SELECT name, email
     FROM teachers
@@ -304,6 +312,7 @@
   question: "Which sections am I teaching this semester?"
   role: teacher
   user_id: 153
+  answer_columns: [course_code]
   reference_sql: |
     SELECT c.course_code, c.title, s.section_label
     FROM section_teachers stt

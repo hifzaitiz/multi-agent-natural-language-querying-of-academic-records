@@ -19,7 +19,10 @@ decided by position within each category, so it is the same on every run.
 Usage:
     python evals/upload_dataset.py --dry-run    # show what would be uploaded
     python evals/upload_dataset.py              # create the dataset
+    python evals/upload_dataset.py --update     # update the existing dataset
+                                                # in place, keeping experiments
     python evals/upload_dataset.py --replace    # delete and recreate it
+                                                # (may delete its experiments)
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ META_FIELDS = ("id", "category", "scenario", "trap", "reason", "notes")
 # fields that are the expected answer
 OUTPUT_FIELDS = ("reference_sql", "naive_sql", "expected_behavior",
                  "possible_interpretations", "acceptable_clarification",
-                 "would_leak")
+                 "would_leak", "answer_columns")
 
 
 def load_questions() -> list[dict]:
@@ -122,12 +125,46 @@ def summary(questions: list[dict]) -> None:
     print(f"  {'TOTAL':<20} {dev:>5} {held:>8} {dev + held:>6}\n")
 
 
+def update_in_place(client: Client, questions: list[dict]) -> None:
+    """
+    Update each example where its question id matches, add new questions and
+    remove ones no longer in the files. Updating rather than recreating keeps
+    the dataset, and every experiment already run against it, intact.
+    """
+    existing = {e.metadata.get("id"): e for e in client.list_examples(dataset_name=DATASET_NAME)}
+    local = {q["id"]: q for q in questions}
+    updated = created = removed = unchanged = 0
+    for qid, q in local.items():
+        ex = to_example(q)
+        old = existing.get(qid)
+        if old is None:
+            client.create_examples(dataset_name=DATASET_NAME, examples=[ex])
+            created += 1
+            continue
+        same = (old.inputs == ex["inputs"] and (old.outputs or {}) == ex["outputs"]
+                and {k: v for k, v in (old.metadata or {}).items() if k != "dataset_split"}
+                    == ex["metadata"])
+        if same:
+            unchanged += 1
+            continue
+        client.update_example(old.id, inputs=ex["inputs"], outputs=ex["outputs"],
+                              metadata=ex["metadata"], split=ex["split"])
+        updated += 1
+    for qid, old in existing.items():
+        if qid not in local:
+            client.delete_example(old.id)
+            removed += 1
+    print(f"Updated {updated}, added {created}, removed {removed}, unchanged {unchanged}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true",
                         help="show the split, upload nothing")
     parser.add_argument("--replace", action="store_true",
                         help="delete the existing dataset and recreate it")
+    parser.add_argument("--update", action="store_true",
+                        help="update examples in place, matched by question id")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
@@ -143,6 +180,12 @@ def main() -> None:
         return
 
     client = Client()
+
+    if args.update:
+        if not client.has_dataset(dataset_name=DATASET_NAME):
+            sys.exit(f"Dataset '{DATASET_NAME}' does not exist; run without --update.")
+        update_in_place(client, questions)
+        return
 
     if client.has_dataset(dataset_name=DATASET_NAME):
         if not args.replace:

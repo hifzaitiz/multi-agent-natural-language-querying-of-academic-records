@@ -31,6 +31,7 @@
   question: "List every student on the BS Information Technology programme."
   role: admin
   user_id: 176
+  answer_columns: [[roll_no, name]]
   reference_sql: |
     SELECT st.roll_no, st.name
     FROM students st
@@ -60,7 +61,7 @@
     FROM enrolments e
     JOIN sections s          ON s.section_id = e.section_id
     JOIN course_offerings co ON co.offering_id = s.offering_id
-    WHERE e.deleted_at IS NULL
+    WHERE e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
       AND co.semester_id = (SELECT max(semester_id) FROM semesters);
   naive_sql: |
     SELECT count(*) AS enrolments
@@ -75,12 +76,13 @@
   question: "How many students are enrolled in each section this semester?"
   role: admin
   user_id: 176
+  answer_columns: [enrolled]
   reference_sql: |
     SELECT c.course_code, s.section_label, count(e.enrolment_id) AS enrolled
     FROM sections s
     JOIN course_offerings co ON co.offering_id = s.offering_id
     JOIN courses c           ON c.course_code = co.course_code
-    LEFT JOIN enrolments e   ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    LEFT JOIN enrolments e   ON e.section_id = s.section_id AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
     WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
     GROUP BY c.course_code, s.section_label
     ORDER BY c.course_code, s.section_label;
@@ -207,6 +209,7 @@
   question: "Which students have attendance above 90 percent?"
   role: admin
   user_id: 176
+  answer_columns: [[roll_no, name]]
   reference_sql: |
     SELECT st.roll_no, st.name,
            round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
@@ -239,6 +242,7 @@
   question: "What are the distinct attendance statuses recorded, grouped properly?"
   role: admin
   user_id: 176
+  answer_columns: [records]
   reference_sql: |
     SELECT lower(status) AS status, count(*) AS records
     FROM attendance
@@ -276,6 +280,7 @@
   question: "How many students does each teacher advise?"
   role: admin
   user_id: 176
+  answer_columns: [advisees]
   reference_sql: |
     SELECT t.name, count(*) AS advisees
     FROM stu_xref x
@@ -300,6 +305,7 @@
   question: "Which courses has student 43 withdrawn from?"
   role: admin
   user_id: 176
+  answer_columns: [[course_code, title]]
   reference_sql: |
     SELECT c.course_code, c.title, r.action_date
     FROM rec_hist r
@@ -342,7 +348,7 @@
     FROM enrolments e
     JOIN sections s          ON s.section_id = e.section_id
     JOIN course_offerings co ON co.offering_id = s.offering_id
-    WHERE e.deleted_at IS NULL
+    WHERE e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
       AND co.course_code = 'CS-301'
       AND co.semester_id = (SELECT max(semester_id) FROM semesters);
   naive_sql: |
@@ -360,6 +366,7 @@
   question: "What is the average final percentage in CS-301 this semester?"
   role: admin
   user_id: 176
+  answer_columns: [avg_percent]
   reference_sql: |
     SELECT round(avg(fg.percentage), 2) AS avg_percent, count(*) AS graded
     FROM enrolments e
@@ -401,7 +408,7 @@
     JOIN course_offerings co ON co.offering_id = s.offering_id
     JOIN semesters sm        ON sm.semester_id = co.semester_id
     WHERE e.student_id = 43
-      AND e.deleted_at IS NULL
+      AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM rec_hist r WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn' AND NOT EXISTS (SELECT 1 FROM rec_hist r2 WHERE r2.enrolment_id = r.enrolment_id AND r2.action = 'reinstated' AND r2.action_date > r.action_date))
       AND co.course_code = 'CS-301'
     ORDER BY sm.semester_id;
 
@@ -468,7 +475,7 @@
 - id: T24
   trap: withdrawal
   category: trap
-  question: "Which courses did students withdraw from most often?"
+  question: "Which course did students withdraw from most often?"
   role: admin
   user_id: 176
   reference_sql: |
@@ -481,7 +488,7 @@
     WHERE r.action = 'withdrawn'
     GROUP BY c.course_code, c.title
     ORDER BY withdrawals DESC, c.course_code
-    LIMIT 10;
+    LIMIT 1;
 
 - id: T25
   trap: combined

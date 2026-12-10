@@ -22,6 +22,8 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 try:
     import psycopg
     import yaml
@@ -42,27 +44,24 @@ def load(paths: list[Path]) -> list[dict]:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or []
         for q in loaded:
             q["_file"] = path.name
-        questions.extend(loaded)
+        # clarify/refuse/access questions have no reference query to run
+        questions.extend(q for q in loaded if q.get("reference_sql"))
     return questions
 
 
-def as_multiset(rows: list) -> list:
-    """Order-insensitive comparable form, matching how answers are scored."""
-    return sorted(tuple(str(v) for v in row) for row in rows)
-
-
-def discrimination(correct: list, naive: list) -> tuple[bool, str]:
-    """Does the naive query actually get a different answer?"""
-    if as_multiset(correct) == as_multiset(naive):
-        return False, (f"naive query returns the SAME {len(correct)} row(s) — "
-                       f"this question catches nothing")
-    if len(correct) != len(naive):
-        return True, f"{len(correct)} row(s) vs naive {len(naive)}"
-    # same shape, different values: show the first cell that differs
-    for a, b in zip(as_multiset(correct), as_multiset(naive)):
-        if a != b:
-            return True, f"e.g. {a} vs naive {b}"
-    return True, "values differ"
+def discrimination(q: dict) -> tuple[bool, str]:
+    """
+    Would the scorer mark the naive query wrong? Judged by the scorer itself,
+    answer columns and number precision included, so a question cannot look
+    sharp only because of a column the scorer ignores.
+    """
+    import scorer
+    ref = {k: q[k] for k in ("reference_sql", "answer_columns") if k in q}
+    out = {"action": "answer", "sql": q["naive_sql"], "answer": ""}
+    r = scorer.execution_match({}, out, ref)
+    if r["score"] == 1:
+        return False, "naive query is marked CORRECT - this question catches nothing"
+    return True, r["comment"]
 
 
 def scenario_ok(scenario: str | None, rows: list) -> str | None:
@@ -139,21 +138,12 @@ def main() -> None:
 
             # A question is only a test if a plausible wrong query fails it.
             if q.get("naive_sql"):
-                try:
-                    with conn.cursor() as cur:
-                        cur.execute(q["naive_sql"])
-                        naive_rows = cur.fetchall()
-                except Exception as exc:
-                    conn.rollback()
-                    print(f"      naive query errored: "
-                          f"{str(exc).strip().splitlines()[0]}")
+                sharp, detail = discrimination(q)
+                if sharp:
+                    print(f"      DISCRIMINATES: {detail}")
                 else:
-                    sharp, detail = discrimination(rows, naive_rows)
-                    if sharp:
-                        print(f"      DISCRIMINATES: {detail}")
-                    else:
-                        print(f"      WEAK: {detail}")
-                        warnings.append((qid, "naive query gives same answer"))
+                    print(f"      WEAK: {detail}")
+                    warnings.append((qid, "naive query gives same answer"))
             print()
 
     total = len(questions)

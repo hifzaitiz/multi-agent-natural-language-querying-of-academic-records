@@ -29,8 +29,8 @@ chroma_db/
 .ipynb_checkpoints/
 
 # Eval outputs
-results/*.json
-!results/.gitkeep
+# results/*.json is committed: saved agent answers are the evidence behind each score
+
 
 # Editors / OS
 .vscode/

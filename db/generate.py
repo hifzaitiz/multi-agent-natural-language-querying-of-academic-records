@@ -320,6 +320,16 @@ def generate(conn) -> None:
             "current_semester_number": current_semester_number,
             "deleted": deleted_at is not None,
         }
+    # Removed students stay in the students table, where the soft-delete trap
+    # applies to counting and listing students. Their activity records are
+    # generated as normal, so the random sequence and therefore every other
+    # student's data are unchanged, but are not inserted: a student removed
+    # from the register has no live enrolments, marks, attendance, results,
+    # fees, scholarships or advisor. Without this, aggregates silently
+    # included them, contradicting the schema's own instruction that removed
+    # students be excluded from counts and averages.
+    removed = {sid for sid, m in student_meta.items() if m["deleted"]}
+
     cur.executemany(
         "INSERT INTO students (student_id, roll_no, name, programme_id,"
         " batch_year, admission_semester_id, status, deleted_at)"
@@ -522,7 +532,7 @@ def generate(conn) -> None:
     cur.executemany(
         "INSERT INTO enrolments (enrolment_id, student_id, section_id,"
         " enrolled_on, deleted_at) VALUES (%s, %s, %s, %s, %s)",
-        enrolments,
+        [r for r in enrolments if r[1] not in removed],
     )
 
     # -- withdrawals (TRAP 6) ----------------------------------------------
@@ -550,7 +560,7 @@ def generate(conn) -> None:
     cur.executemany(
         "INSERT INTO rec_hist (rec_id, enrolment_id, action, action_date, reason)"
         " VALUES (%s, %s, %s, %s, %s)",
-        rec_hist,
+        [r for r in rec_hist if enrolment_meta[r[1]]["student_id"] not in removed],
     )
 
     # -- assessments --------------------------------------------------------
@@ -624,12 +634,12 @@ def generate(conn) -> None:
     cur.executemany(
         "INSERT INTO assessment_marks (assessment_id, student_id, marks_obtained)"
         " VALUES (%s, %s, %s)",
-        marks,
+        [r for r in marks if r[1] not in removed],
     )
     cur.executemany(
         "INSERT INTO final_grades (enrolment_id, percentage, letter_grade,"
         " grade_points, finalised_on) VALUES (%s, %s, %s, %s, %s)",
-        final_grades,
+        [r for r in final_grades if enrolment_meta[r[0]]["student_id"] not in removed],
     )
 
     # -- semester results: computed from the grades just inserted ----------
@@ -671,7 +681,7 @@ def generate(conn) -> None:
         "INSERT INTO semester_results (student_id, semester_id, semester_number,"
         " sgpa, cgpa, credits_earned, standing)"
         " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-        semester_results,
+        [r for r in semester_results if r[0] not in removed],
     )
 
     # -- class sessions and attendance (TRAP 3: casing) --------------------
@@ -714,7 +724,7 @@ def generate(conn) -> None:
     cur.executemany(
         "INSERT INTO attendance (session_id, student_id, status)"
         " VALUES (%s, %s, %s)",
-        attendance,
+        [r for r in attendance if r[1] not in removed],
     )
 
     # -- finance ------------------------------------------------------------
@@ -764,15 +774,16 @@ def generate(conn) -> None:
                     ))
             # remaining 10%: unpaid, so outstanding dues questions have answers
 
+    invoice_student = {r[0]: r[1] for r in invoices}
     cur.executemany(
         "INSERT INTO fee_invoices (invoice_id, student_id, semester_id, amount,"
         " due_date) VALUES (%s, %s, %s, %s, %s)",
-        invoices,
+        [r for r in invoices if r[1] not in removed],
     )
     cur.executemany(
         "INSERT INTO fee_payments (payment_id, invoice_id, amount_paid, paid_on,"
         " method) VALUES (%s, %s, %s, %s, %s)",
-        payments,
+        [r for r in payments if invoice_student[r[1]] not in removed],
     )
 
     cur.executemany(
@@ -792,7 +803,7 @@ def generate(conn) -> None:
     cur.executemany(
         "INSERT INTO student_scholarships (student_id, scholarship_id,"
         " semester_id) VALUES (%s, %s, %s)",
-        sorted(student_scholarships),
+        sorted(r for r in student_scholarships if r[0] not in removed),
     )
 
     # -- advisors (TRAP 4: stu_xref is not a teaching relationship) --------
@@ -805,7 +816,7 @@ def generate(conn) -> None:
     cur.executemany(
         "INSERT INTO stu_xref (student_id, teacher_id, assigned_on)"
         " VALUES (%s, %s, %s)",
-        advisors,
+        [r for r in advisors if r[0] not in removed],
     )
 
     # -- reset sequences so the serial columns continue correctly ----------
