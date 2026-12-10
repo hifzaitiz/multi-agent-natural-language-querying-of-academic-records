@@ -13,3 +13,6 @@ openai==3.66.0
 
 # Phase 3 — schema retrieval (local embeddings, no API)
 chromadb==1.5.9
+
+# Phase 4 — agent orchestration
+langgraph==1.3.1
