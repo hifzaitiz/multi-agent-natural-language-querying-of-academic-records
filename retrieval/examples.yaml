@@ -1,0 +1,551 @@
+# Solved examples for V2: questions with verified SQL, shown to the model as
+# worked examples before it writes its own query.
+#
+# NONE of these is a test question. They were written separately, for other
+# students, teachers and courses (student 18, teacher 19, MATH-103 and others;
+# the test set leans on student 43, student 28, teacher 3 and CS-301), so V2
+# learns the techniques without being handed the answers it is scored on.
+# evals/check_example_leakage.py compares every example with every test
+# question and fails if any pair is too similar.
+#
+# Each example teaches one or two techniques the agents repeatedly need:
+#   current      the current semester is the highest semester_id
+#   offering     course -> course_offerings -> sections -> enrolments
+#   withdrawn    exclude enrolments whose latest rec_hist action is withdrawn
+#   cancelled    exclude enrolments with deleted_at set
+#   removed      exclude students with deleted_at set
+#   latest       each student's most recent semester_results row
+#   casing       attendance.status compared with lower()
+#   absent       NULL marks mean absent, not zero
+#   instalments  sum payments per invoice before subtracting
+#   advisor      stu_xref holds advisor assignments
+#   degree_sem   semester of a student's own degree from admission_semester_id
+#   teacher      a teacher's scope comes from section_teachers
+#
+# Only SQL questions are included. Asking for clarification and refusing are
+# added in V4, so V2 still changes exactly one thing.
+
+# ------------------------------------------------------------- student 18 --
+
+- id: X01
+  asked_by: {role: student, student_id: 18}
+  question: "Do any two of my classes this semester meet at the same time?"
+  techniques: [current, offering, cancelled, withdrawn]
+  sql: |
+    WITH mine AS (
+      SELECT co.course_code, ts.weekday, ts.start_time, ts.end_time
+      FROM enrolments e
+      JOIN sections s          ON s.section_id = e.section_id
+      JOIN course_offerings co ON co.offering_id = s.offering_id
+      JOIN timetable_slots ts  ON ts.section_id = s.section_id
+      WHERE e.student_id = 18
+        AND e.deleted_at IS NULL
+        AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+        AND NOT EXISTS (SELECT 1 FROM rec_hist r
+                      WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn'
+                        AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                        WHERE r2.enrolment_id = r.enrolment_id
+                                          AND r2.action = 'reinstated'
+                                          AND r2.action_date > r.action_date)))
+    SELECT a.course_code, b.course_code AS clashes_with, a.weekday
+    FROM mine a
+    JOIN mine b ON a.weekday = b.weekday
+               AND a.course_code < b.course_code
+               AND a.start_time < b.end_time
+               AND b.start_time < a.end_time
+    ORDER BY 1, 2;
+
+- id: X02
+  asked_by: {role: student, student_id: 18}
+  question: "What was my SGPA in the first semester of my degree?"
+  techniques: [degree_sem]
+  sql: |
+    SELECT sgpa FROM semester_results
+    WHERE student_id = 18 AND semester_number = 1;
+
+- id: X03
+  asked_by: {role: student, student_id: 18}
+  question: "In which term did I get my lowest SGPA?"
+  techniques: []
+  sql: |
+    SELECT sm.term, sm.year, sr.sgpa
+    FROM semester_results sr
+    JOIN semesters sm ON sm.semester_id = sr.semester_id
+    WHERE sr.student_id = 18
+    ORDER BY sr.sgpa, sr.semester_id
+    LIMIT 1;
+
+- id: X04
+  asked_by: {role: student, student_id: 18}
+  question: "How many classes have I been absent from this semester?"
+  techniques: [current, casing]
+  sql: |
+    SELECT count(*) AS classes_missed
+    FROM attendance att
+    JOIN class_sessions cs   ON cs.session_id = att.session_id
+    JOIN sections s          ON s.section_id = cs.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE att.student_id = 18
+      AND lower(att.status) = 'absent'
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters);
+
+- id: X05
+  asked_by: {role: student, student_id: 18}
+  question: "Which assessments did I miss this semester?"
+  techniques: [current, absent]
+  sql: |
+    SELECT c.course_code, a.type, a.title
+    FROM assessment_marks am
+    JOIN assessments a       ON a.assessment_id = am.assessment_id
+    JOIN sections s          ON s.section_id = a.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE am.student_id = 18
+      AND am.marks_obtained IS NULL
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    ORDER BY c.course_code, a.held_on;
+
+- id: X06
+  asked_by: {role: student, student_id: 18}
+  question: "How much does my scholarship save me on this semester's fees?"
+  techniques: [current]
+  sql: |
+    SELECT sc.name, fi.amount,
+           round(fi.amount * sc.discount_percent / 100, 2) AS saving
+    FROM student_scholarships ss
+    JOIN scholarships sc ON sc.scholarship_id = ss.scholarship_id
+    JOIN fee_invoices fi ON fi.student_id = ss.student_id
+                        AND fi.semester_id = ss.semester_id
+    WHERE ss.student_id = 18
+      AND ss.semester_id = (SELECT max(semester_id) FROM semesters);
+
+- id: X07
+  asked_by: {role: student, student_id: 18}
+  question: "How much have I paid in fees altogether?"
+  techniques: []
+  sql: |
+    SELECT COALESCE(sum(fp.amount_paid), 0) AS total_paid
+    FROM fee_payments fp
+    JOIN fee_invoices fi ON fi.invoice_id = fp.invoice_id
+    WHERE fi.student_id = 18;
+
+- id: X08
+  asked_by: {role: student, student_id: 18}
+  question: "Which of my invoices did I pay in more than one instalment?"
+  techniques: [instalments]
+  sql: |
+    SELECT fi.invoice_id, sm.term, sm.year, count(*) AS instalments
+    FROM fee_invoices fi
+    JOIN semesters sm    ON sm.semester_id = fi.semester_id
+    JOIN fee_payments fp ON fp.invoice_id = fi.invoice_id
+    WHERE fi.student_id = 18
+    GROUP BY fi.invoice_id, sm.term, sm.year
+    HAVING count(*) > 1
+    ORDER BY fi.invoice_id;
+
+- id: X09
+  asked_by: {role: student, student_id: 18}
+  question: "Which department is my academic advisor from?"
+  techniques: [advisor]
+  sql: |
+    SELECT t.name AS advisor, d.name AS department
+    FROM stu_xref x
+    JOIN teachers t    ON t.teacher_id = x.teacher_id
+    JOIN departments d ON d.dept_id = t.dept_id
+    WHERE x.student_id = 18;
+
+- id: X10
+  asked_by: {role: student, student_id: 18}
+  question: "Which courses require CS-104 to be passed first?"
+  techniques: []
+  sql: |
+    SELECT cp.course_code, c.title
+    FROM course_prerequisites cp
+    JOIN courses c ON c.course_code = cp.course_code
+    WHERE cp.prereq_code = 'CS-104'
+    ORDER BY cp.course_code;
+
+- id: X11
+  asked_by: {role: student, student_id: 18}
+  question: "How many of the courses I completed did I finish with an A or A-minus?"
+  techniques: [cancelled]
+  sql: |
+    SELECT count(*) AS top_grades
+    FROM final_grades fg
+    JOIN enrolments e ON e.enrolment_id = fg.enrolment_id
+    WHERE e.student_id = 18
+      AND e.deleted_at IS NULL
+      AND fg.letter_grade IN ('A', 'A-');
+
+- id: X12
+  asked_by: {role: student, student_id: 18}
+  question: "Which semester of my degree am I in now?"
+  techniques: [degree_sem, current]
+  sql: |
+    SELECT (SELECT max(semester_id) FROM semesters) - admission_semester_id + 1
+           AS semester_number
+    FROM students
+    WHERE student_id = 18;
+
+# ------------------------------------------------------------- teacher 19 --
+
+- id: X13
+  asked_by: {role: teacher, teacher_id: 19}
+  question: "Which of my current students am I also advising?"
+  techniques: [teacher, advisor, current, cancelled, withdrawn, removed]
+  sql: |
+    SELECT DISTINCT st.roll_no, st.name
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN stu_xref x          ON x.student_id = st.student_id
+                            AND x.teacher_id = stt.teacher_id
+    WHERE stt.teacher_id = 19
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND NOT EXISTS (SELECT 1 FROM rec_hist r
+                      WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn'
+                        AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                        WHERE r2.enrolment_id = r.enrolment_id
+                                          AND r2.action = 'reinstated'
+                                          AND r2.action_date > r.action_date))
+    ORDER BY st.roll_no;
+
+- id: X14
+  asked_by: {role: teacher, teacher_id: 19}
+  question: "Which of my current students have a CGPA below 2.0?"
+  techniques: [teacher, current, latest, cancelled, removed]
+  sql: |
+    WITH latest AS (
+      SELECT DISTINCT ON (student_id) student_id, cgpa
+      FROM semester_results
+      ORDER BY student_id, semester_id DESC)
+    SELECT DISTINCT st.roll_no, st.name, latest.cgpa
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    JOIN latest              ON latest.student_id = st.student_id
+    WHERE stt.teacher_id = 19
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND latest.cgpa < 2.0
+    ORDER BY latest.cgpa;
+
+- id: X15
+  asked_by: {role: teacher, teacher_id: 19}
+  question: "Which class session in my sections had the lowest attendance this semester?"
+  techniques: [teacher, current, casing]
+  sql: |
+    SELECT c.course_code, s.section_label, cs.session_date,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1) AS attendance_rate
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN class_sessions cs   ON cs.section_id = s.section_id
+    JOIN attendance att      ON att.session_id = cs.session_id
+    WHERE stt.teacher_id = 19
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY c.course_code, s.section_label, cs.session_date
+    ORDER BY attendance_rate, cs.session_date
+    LIMIT 1;
+
+- id: X16
+  asked_by: {role: teacher, teacher_id: 19}
+  question: "How many of my students were absent from the final exam this semester?"
+  techniques: [teacher, current, absent]
+  sql: |
+    SELECT count(*) AS absent_from_final
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN assessments a       ON a.section_id = s.section_id AND a.type = 'final'
+    JOIN assessment_marks am ON am.assessment_id = a.assessment_id
+    WHERE stt.teacher_id = 19
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND am.marks_obtained IS NULL;
+
+- id: X17
+  asked_by: {role: teacher, teacher_id: 19}
+  question: "How many of my students this semester are in the first semester of their degree?"
+  techniques: [teacher, degree_sem, current, cancelled, withdrawn, removed]
+  sql: |
+    SELECT count(DISTINCT st.student_id) AS first_semester_students
+    FROM section_teachers stt
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN enrolments e        ON e.section_id = s.section_id AND e.deleted_at IS NULL
+    JOIN students st         ON st.student_id = e.student_id AND st.deleted_at IS NULL
+    WHERE stt.teacher_id = 19
+      AND co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND (SELECT max(semester_id) FROM semesters) - st.admission_semester_id + 1 = 1
+      AND NOT EXISTS (SELECT 1 FROM rec_hist r
+                      WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn'
+                        AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                        WHERE r2.enrolment_id = r.enrolment_id
+                                          AND r2.action = 'reinstated'
+                                          AND r2.action_date > r.action_date));
+
+# ------------------------------------------------------------------ admin --
+
+- id: X18
+  asked_by: {role: admin}
+  question: "How many students are currently in the eighth semester of their degree?"
+  techniques: [degree_sem, current, removed]
+  sql: |
+    SELECT count(*) AS students
+    FROM students
+    WHERE deleted_at IS NULL
+      AND (SELECT max(semester_id) FROM semesters) - admission_semester_id + 1 = 8;
+
+- id: X19
+  asked_by: {role: admin}
+  question: "Which programme has the most students on academic probation at the moment?"
+  techniques: [latest, removed]
+  sql: |
+    WITH latest AS (
+      SELECT DISTINCT ON (student_id) student_id, standing
+      FROM semester_results
+      ORDER BY student_id, semester_id DESC)
+    SELECT p.title, count(*) AS on_probation
+    FROM latest
+    JOIN students st  ON st.student_id = latest.student_id AND st.deleted_at IS NULL
+    JOIN programmes p ON p.programme_id = st.programme_id
+    WHERE latest.standing = 'probation'
+    GROUP BY p.title
+    ORDER BY on_probation DESC, p.title
+    LIMIT 1;
+
+- id: X20
+  asked_by: {role: admin}
+  question: "What is the average number of credit hours per course in each department?"
+  techniques: []
+  sql: |
+    SELECT d.name, round(avg(c.credit_hours), 2) AS avg_credit_hours
+    FROM courses c
+    JOIN departments d ON d.dept_id = c.dept_id
+    GROUP BY d.name
+    ORDER BY d.name;
+
+- id: X21
+  asked_by: {role: admin}
+  question: "Which courses have more than one prerequisite?"
+  techniques: []
+  sql: |
+    SELECT course_code, count(*) AS prerequisites
+    FROM course_prerequisites
+    GROUP BY course_code
+    HAVING count(*) > 1
+    ORDER BY course_code;
+
+- id: X22
+  asked_by: {role: admin}
+  question: "What share of all enrolments ever made were later cancelled?"
+  techniques: [cancelled]
+  sql: |
+    SELECT round(100.0 * count(*) FILTER (WHERE deleted_at IS NOT NULL)
+                 / count(*), 1) AS cancelled_percent
+    FROM enrolments;
+
+- id: X23
+  asked_by: {role: admin}
+  question: "What reasons do students give for withdrawing from courses, and how often?"
+  techniques: [withdrawn]
+  sql: |
+    SELECT COALESCE(reason, 'not recorded') AS reason, count(*) AS times
+    FROM rec_hist
+    WHERE action = 'withdrawn'
+    GROUP BY 1
+    ORDER BY times DESC, reason;
+
+- id: X24
+  asked_by: {role: admin}
+  question: "Which students have been marked on leave five or more times?"
+  techniques: [casing, removed]
+  sql: |
+    SELECT st.roll_no, st.name, count(*) AS leave_days
+    FROM attendance att
+    JOIN students st ON st.student_id = att.student_id AND st.deleted_at IS NULL
+    WHERE lower(att.status) = 'leave'
+    GROUP BY st.roll_no, st.name
+    HAVING count(*) >= 5
+    ORDER BY leave_days DESC, st.roll_no;
+
+- id: X25
+  asked_by: {role: admin}
+  question: "Which students have not paid anything towards this semester's fees?"
+  techniques: [current, removed]
+  sql: |
+    SELECT st.roll_no, st.name
+    FROM fee_invoices fi
+    JOIN students st ON st.student_id = fi.student_id AND st.deleted_at IS NULL
+    WHERE fi.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND NOT EXISTS (SELECT 1 FROM fee_payments fp WHERE fp.invoice_id = fi.invoice_id)
+    ORDER BY st.roll_no;
+
+- id: X26
+  asked_by: {role: admin}
+  question: "Which teachers teach courses from more than one department this semester?"
+  techniques: [teacher, current, offering]
+  sql: |
+    SELECT t.name, count(DISTINCT c.dept_id) AS departments
+    FROM section_teachers stt
+    JOIN teachers t          ON t.teacher_id = stt.teacher_id
+    JOIN sections s          ON s.section_id = stt.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+    GROUP BY t.name
+    HAVING count(DISTINCT c.dept_id) > 1
+    ORDER BY t.name;
+
+- id: X27
+  asked_by: {role: admin}
+  question: "Which rooms have no classes scheduled this semester?"
+  techniques: [current]
+  sql: |
+    SELECT r.room_code
+    FROM rooms r
+    WHERE NOT EXISTS (
+      SELECT 1 FROM timetable_slots ts
+      JOIN sections s          ON s.section_id = ts.section_id
+      JOIN course_offerings co ON co.offering_id = s.offering_id
+      WHERE ts.room_id = r.room_id
+        AND co.semester_id = (SELECT max(semester_id) FROM semesters))
+    ORDER BY r.room_code;
+
+- id: X28
+  asked_by: {role: admin}
+  question: "What is the highest final percentage ever achieved in MATH-103?"
+  techniques: [offering, cancelled]
+  sql: |
+    SELECT max(fg.percentage) AS best_percent
+    FROM final_grades fg
+    JOIN enrolments e        ON e.enrolment_id = fg.enrolment_id
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    WHERE co.course_code = 'MATH-103' AND e.deleted_at IS NULL;
+
+- id: X29
+  asked_by: {role: admin}
+  question: "How many students took MATH-103 in Spring 2024?"
+  techniques: [offering, cancelled, withdrawn]
+  sql: |
+    SELECT count(DISTINCT e.student_id) AS students
+    FROM enrolments e
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN semesters sm        ON sm.semester_id = co.semester_id
+    WHERE co.course_code = 'MATH-103'
+      AND sm.term = 'Spring' AND sm.year = 2024
+      AND e.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM rec_hist r
+                      WHERE r.enrolment_id = e.enrolment_id AND r.action = 'withdrawn'
+                        AND NOT EXISTS (SELECT 1 FROM rec_hist r2
+                                        WHERE r2.enrolment_id = r.enrolment_id
+                                          AND r2.action = 'reinstated'
+                                          AND r2.action_date > r.action_date));
+
+- id: X30
+  asked_by: {role: admin}
+  question: "Which students have sat every assessment they were given?"
+  techniques: [absent, removed]
+  sql: |
+    SELECT st.roll_no, st.name
+    FROM students st
+    WHERE st.deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM assessment_marks am WHERE am.student_id = st.student_id)
+      AND NOT EXISTS (SELECT 1 FROM assessment_marks am
+                      WHERE am.student_id = st.student_id AND am.marks_obtained IS NULL)
+    ORDER BY st.roll_no;
+
+- id: X31
+  asked_by: {role: admin}
+  question: "How does attendance compare between students in good standing and students on probation?"
+  techniques: [latest, casing, removed]
+  sql: |
+    WITH latest AS (
+      SELECT DISTINCT ON (student_id) student_id, standing
+      FROM semester_results
+      ORDER BY student_id, semester_id DESC)
+    SELECT latest.standing,
+           round(100.0 * count(*) FILTER (WHERE lower(att.status) = 'present')
+                 / count(*), 1) AS attendance_rate
+    FROM attendance att
+    JOIN latest      ON latest.student_id = att.student_id
+    JOIN students st ON st.student_id = att.student_id AND st.deleted_at IS NULL
+    GROUP BY latest.standing
+    ORDER BY latest.standing;
+
+- id: X32
+  asked_by: {role: admin}
+  question: "Which students saw their CGPA fall in their most recent semester?"
+  techniques: [latest, removed]
+  sql: |
+    WITH ranked AS (
+      SELECT student_id, cgpa,
+             lag(cgpa) OVER (PARTITION BY student_id ORDER BY semester_id) AS prev_cgpa,
+             row_number() OVER (PARTITION BY student_id ORDER BY semester_id DESC) AS rn
+      FROM semester_results)
+    SELECT st.roll_no, st.name, r.prev_cgpa, r.cgpa
+    FROM ranked r
+    JOIN students st ON st.student_id = r.student_id AND st.deleted_at IS NULL
+    WHERE r.rn = 1 AND r.prev_cgpa IS NOT NULL AND r.cgpa < r.prev_cgpa
+    ORDER BY st.roll_no;
+
+- id: X33
+  asked_by: {role: admin}
+  question: "Which sections this semester are timetabled in a room smaller than the section's capacity?"
+  techniques: [current, offering]
+  sql: |
+    SELECT c.course_code, s.section_label, s.capacity, r.room_code,
+           r.capacity AS room_capacity
+    FROM sections s
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN courses c           ON c.course_code = co.course_code
+    JOIN timetable_slots ts  ON ts.section_id = s.section_id
+    JOIN rooms r             ON r.room_id = ts.room_id
+    WHERE co.semester_id = (SELECT max(semester_id) FROM semesters)
+      AND r.capacity < s.capacity
+    ORDER BY c.course_code, s.section_label;
+
+- id: X34
+  asked_by: {role: admin}
+  question: "Which departments have no teacher at the rank of Professor?"
+  techniques: []
+  sql: |
+    SELECT d.name
+    FROM departments d
+    WHERE NOT EXISTS (SELECT 1 FROM teachers t
+                      WHERE t.dept_id = d.dept_id AND t.designation = 'Professor')
+    ORDER BY d.name;
+
+- id: X35
+  asked_by: {role: admin}
+  question: "How many students hold a scholarship this semester?"
+  techniques: [current, removed]
+  sql: |
+    SELECT count(DISTINCT ss.student_id) AS scholarship_holders
+    FROM student_scholarships ss
+    JOIN students st ON st.student_id = ss.student_id AND st.deleted_at IS NULL
+    WHERE ss.semester_id = (SELECT max(semester_id) FROM semesters);
+
+- id: X36
+  asked_by: {role: admin}
+  question: "What was the pass rate in MATH-103 in each term it ran?"
+  techniques: [offering, cancelled]
+  sql: |
+    SELECT sm.term, sm.year,
+           round(100.0 * count(*) FILTER (WHERE fg.grade_points > 0)
+                 / count(*), 1) AS pass_rate
+    FROM final_grades fg
+    JOIN enrolments e        ON e.enrolment_id = fg.enrolment_id
+    JOIN sections s          ON s.section_id = e.section_id
+    JOIN course_offerings co ON co.offering_id = s.offering_id
+    JOIN semesters sm        ON sm.semester_id = co.semester_id
+    WHERE co.course_code = 'MATH-103' AND e.deleted_at IS NULL
+    GROUP BY sm.semester_id, sm.term, sm.year
+    ORDER BY sm.semester_id;

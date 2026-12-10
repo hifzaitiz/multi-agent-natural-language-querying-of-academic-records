@@ -15,9 +15,9 @@ Tools:
     describe_table       columns, types, keys, descriptions, sample rows
     get_schema           every table at once, for the V0 baseline
     run_readonly_query   execute one read-only query
+    get_similar_examples solved questions most like the one being asked (V2)
 
-Tools for later phases are added when those phases are built:
-get_similar_examples (Phase 3, V2) and get_user_scope (Phase 6, V5).
+get_user_scope is added in Phase 6 (V5).
 
 Run it:
     python server/mcp_server.py              # HTTP on http://127.0.0.1:8001/mcp
@@ -30,6 +30,7 @@ import os
 import re
 import threading
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg
 from fastmcp import FastMCP
@@ -41,6 +42,7 @@ DSN = os.environ.get(
 ROW_CAP = int(os.environ.get("MCP_ROW_CAP", 200))
 STATEMENT_TIMEOUT_MS = int(os.environ.get("MCP_STATEMENT_TIMEOUT_MS", 5000))
 SAMPLE_ROWS = 3
+EXAMPLES_FILE = Path(__file__).resolve().parent.parent / "retrieval" / "examples.yaml"
 
 mcp = FastMCP("academic-records")
 
@@ -234,6 +236,47 @@ def run_readonly_query(sql: str) -> dict:
         "row_count": min(len(rows), ROW_CAP),
         "truncated": truncated,
     }
+
+
+_examples_lock = threading.Lock()
+_examples: dict | None = None
+
+
+def _example_index():
+    """Embed the solved examples once, on first use, entirely locally."""
+    global _examples
+    with _examples_lock:
+        if _examples is None:
+            import chromadb
+            import yaml
+            from chromadb.utils import embedding_functions
+            items = yaml.safe_load(EXAMPLES_FILE.read_text(encoding="utf-8"))
+            col = chromadb.EphemeralClient().get_or_create_collection(
+                "solved_examples",
+                embedding_function=embedding_functions.DefaultEmbeddingFunction(),
+                metadata={"hnsw:space": "cosine"})
+            if col.count() != len(items):
+                col.upsert(ids=[e["id"] for e in items],
+                           documents=[e["question"] for e in items])
+            _examples = {"col": col, "by_id": {e["id"]: e for e in items}}
+        return _examples
+
+
+@mcp.tool
+def get_similar_examples(question: str, k: int = 3) -> list[dict]:
+    """Return the k solved questions most similar to this one, each with its
+    verified SQL and who asked it. They concern other people and courses, so
+    use them as patterns, not as answers."""
+    if not 1 <= k <= 10:
+        raise ToolError("k must be between 1 and 10.")
+    idx = _example_index()
+    hits = idx["col"].query(query_texts=[question], n_results=k)["ids"][0]
+    out = []
+    for eid in hits:
+        e = idx["by_id"][eid]
+        out.append({"id": eid, "question": e["question"],
+                    "asked_by": e["asked_by"], "sql": e["sql"].strip()})
+    return out
 
 
 if __name__ == "__main__":
