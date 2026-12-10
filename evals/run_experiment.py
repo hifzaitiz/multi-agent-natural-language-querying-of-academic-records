@@ -42,11 +42,11 @@ from langsmith import Client, evaluate  # noqa: E402
 import scorer  # noqa: E402
 
 DATASET = "academic-nl2sql"
-VERSIONS = {"v0": "agent.v0"}
+VERSIONS = {"v0": "agent.v0", "v1": "agent.v1"}
 
 # Measured tokens per question, used to check a run fits today's free-tier
 # budget before it starts. Later versions make more calls and cost more.
-TOKENS_PER_QUESTION = {"v0": 3800}
+TOKENS_PER_QUESTION = {"v0": 3800, "v1": 2400}
 
 
 def main() -> None:
@@ -54,6 +54,8 @@ def main() -> None:
     parser.add_argument("--version", required=True, choices=sorted(VERSIONS))
     parser.add_argument("--split", default="dev", choices=["dev", "heldout", "all"])
     parser.add_argument("--limit", type=int, help="only the first N questions")
+    parser.add_argument("--offset", type=int, default=0,
+                        help="skip the first N questions, to continue a split over several days")
     parser.add_argument("--concurrency", type=int, default=2)
     args = parser.parse_args()
 
@@ -70,6 +72,7 @@ def main() -> None:
     splits = None if args.split == "all" else [args.split]
     examples = list(client.list_examples(dataset_name=DATASET, splits=splits))
     examples.sort(key=lambda e: e.metadata.get("id", ""))
+    examples = examples[args.offset:]
     if args.limit:
         examples = examples[: args.limit]
 
@@ -93,7 +96,7 @@ def main() -> None:
         experiment_prefix=f"{args.version}-{args.split}",
         metadata={"version": args.version, "model": model,
                   "split": args.split, "temperature": 0.0,
-                  "questions": len(examples)},
+                  "questions": len(examples), "offset": args.offset},
         max_concurrency=args.concurrency,
     )
     print(f"\nExperiment: {results.experiment_name}")
