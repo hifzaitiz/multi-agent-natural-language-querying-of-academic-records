@@ -37,3 +37,6 @@ results/*.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Free-tier token ledger (local only)
+.usage/

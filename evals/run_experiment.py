@@ -44,6 +44,10 @@ import scorer  # noqa: E402
 DATASET = "academic-nl2sql"
 VERSIONS = {"v0": "agent.v0"}
 
+# Measured tokens per question, used to check a run fits today's free-tier
+# budget before it starts. Later versions make more calls and cost more.
+TOKENS_PER_QUESTION = {"v0": 3800}
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -68,6 +72,17 @@ def main() -> None:
     examples.sort(key=lambda e: e.metadata.get("id", ""))
     if args.limit:
         examples = examples[: args.limit]
+
+    from agent import llm
+    need = len(examples) * TOKENS_PER_QUESTION[args.version]
+    left = llm.remaining_today()
+    print(f"Budget: ~{need:,} tokens needed, {left:,} left today "
+          f"({llm.used_today():,} of {llm.DAILY_TOKEN_BUDGET:,} used, UTC day)")
+    if need > left:
+        fits = left // TOKENS_PER_QUESTION[args.version]
+        sys.exit(f"Not enough free-tier budget left today for {len(examples)} "
+                 f"questions. About {fits} fit: rerun with --limit {fits}, "
+                 f"or wait until tomorrow (UTC).")
 
     print(f"Running {args.version} on {len(examples)} '{args.split}' questions "
           f"with model {model}")
