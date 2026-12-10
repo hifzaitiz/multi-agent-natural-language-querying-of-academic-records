@@ -1,0 +1,88 @@
+"""
+Run one agent version over the test set as a scored LangSmith experiment.
+
+Usage:
+    python evals/run_experiment.py --version v0 --split dev
+    python evals/run_experiment.py --version v0 --split heldout
+    python evals/run_experiment.py --version v0 --split dev --limit 5
+
+Splits:
+    dev       41 questions you may look at and tune against
+    heldout   112 questions run only at milestones; these produce the
+              numbers in the final ablation table
+    all       both
+
+Every experiment records the version, the exact model and the split as
+metadata, so the ablation table can be built later without guessing which
+run used what.
+
+Refuses to run with LLM_MODEL=auto. Automatic model selection can switch
+models between questions, so two versions could be compared on different
+models and the ablation would measure the router rather than the agent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "evals"))
+
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(ROOT / ".env")
+
+from langsmith import Client, evaluate  # noqa: E402
+
+import scorer  # noqa: E402
+
+DATASET = "academic-nl2sql"
+VERSIONS = {"v0": "agent.v0"}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True, choices=sorted(VERSIONS))
+    parser.add_argument("--split", default="dev", choices=["dev", "heldout", "all"])
+    parser.add_argument("--limit", type=int, help="only the first N questions")
+    parser.add_argument("--concurrency", type=int, default=2)
+    args = parser.parse_args()
+
+    model = os.environ.get("LLM_MODEL", "").strip()
+    if not model:
+        sys.exit("LLM_MODEL is not set in .env")
+    if model.lower() == "auto" or model.lower().endswith("/auto"):
+        sys.exit("LLM_MODEL is 'auto'. Pin one exact model for scored runs, "
+                 "or versions may be compared on different models.")
+
+    agent = importlib.import_module(VERSIONS[args.version])
+
+    client = Client()
+    splits = None if args.split == "all" else [args.split]
+    examples = list(client.list_examples(dataset_name=DATASET, splits=splits))
+    examples.sort(key=lambda e: e.metadata.get("id", ""))
+    if args.limit:
+        examples = examples[: args.limit]
+
+    print(f"Running {args.version} on {len(examples)} '{args.split}' questions "
+          f"with model {model}")
+    results = evaluate(
+        agent.run,
+        data=examples,
+        evaluators=scorer.EVALUATORS,
+        experiment_prefix=f"{args.version}-{args.split}",
+        metadata={"version": args.version, "model": model,
+                  "split": args.split, "temperature": 0.0,
+                  "questions": len(examples)},
+        max_concurrency=args.concurrency,
+    )
+    print(f"\nExperiment: {results.experiment_name}")
+
+
+if __name__ == "__main__":
+    main()
