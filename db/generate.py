@@ -941,6 +941,13 @@ def main() -> None:
 
         print(f"Generating data (seed {SEED})")
         generate(conn)
+        # schema.sql drops and recreates the schema, which removes the
+        # row-level security policies; re-apply them after loading data
+        rls = ROOT / "rls.sql"
+        if rls.exists():
+            print("Applying rls.sql")
+            conn.execute(rls.read_text(encoding="utf-8"))
+            conn.commit()
         report(conn)
 
     print("\nDone.")

@@ -44,9 +44,9 @@ async def main() -> None:
     async with Client(mcp) as c:
         print("\nTOOLS")
         names = sorted(t.name for t in await c.list_tools())
-        check("exposes the five expected tools",
+        check("exposes the six expected tools",
               names == ["describe_table", "get_schema", "get_similar_examples",
-                        "list_tables", "run_readonly_query"], str(names))
+                        "get_user_scope", "list_tables", "run_readonly_query"], str(names))
 
         ex = (await c.call_tool("get_similar_examples",
                                 {"question": "who advises me", "k": 3})).data

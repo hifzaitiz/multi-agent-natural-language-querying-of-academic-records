@@ -16,8 +16,13 @@ Tools:
     get_schema           every table at once, for the V0 baseline
     run_readonly_query   execute one read-only query
     get_similar_examples solved questions most like the one being asked (V2)
+    get_user_scope       the logged-in user's role and records (V5 guard)
 
-get_user_scope is added in Phase 6 (V5).
+V5 runs queries under the user's identity: run_readonly_query takes a scope,
+set by the guard from the authenticated session, and the query then runs as
+agent_ro, a SELECT-only login subject to row-level security (db/rls.sql). The
+scope is passed by agent code, never by the model; the model only writes the
+SQL text.
 
 Run it:
     python server/mcp_server.py              # HTTP on http://127.0.0.1:8001/mcp
@@ -38,6 +43,9 @@ from fastmcp.exceptions import ToolError
 
 DSN = os.environ.get(
     "DATABASE_URL", "postgresql://academic:academic@localhost:5433/academic"
+)
+AGENT_DSN = os.environ.get(
+    "AGENT_DATABASE_URL", "postgresql://agent_ro:agent_ro@localhost:5433/academic"
 )
 ROW_CAP = int(os.environ.get("MCP_ROW_CAP", 200))
 STATEMENT_TIMEOUT_MS = int(os.environ.get("MCP_STATEMENT_TIMEOUT_MS", 5000))
@@ -82,6 +90,44 @@ def _fetch(sql: str, params: tuple | None = None) -> tuple[list[str], list[tuple
         return [d.name for d in cur.description], cur.fetchall()
 
 
+def _agent_conn() -> psycopg.Connection:
+    conn = getattr(_local, "agent_conn", None)
+    if conn is None or conn.closed:
+        conn = psycopg.connect(AGENT_DSN, autocommit=True)
+        conn.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
+        _local.agent_conn = conn
+    return conn
+
+
+def _fetch_scoped(sql: str, scope: dict) -> tuple[list[str], list[tuple]]:
+    """
+    Run one query as agent_ro inside a transaction whose identity is set
+    from the scope.
+
+    Identity is set with SET LOCAL from validated values only: a role from a
+    fixed list and integer ids. agent_ro cannot call set_config (revoked in
+    db/rls.sql), so a query cannot change the identity it runs under. The
+    agent's SQL is sent as a single prepared statement, which PostgreSQL
+    refuses to split, so a second statement cannot be appended. The
+    transaction is rolled back afterwards, so nothing carries over.
+    """
+    role = scope["role"]
+    if role not in ("student", "teacher", "admin"):
+        raise ToolError("Invalid scope.")
+    sid = scope.get("student_id")
+    tid = scope.get("teacher_id")
+    conn = _agent_conn()
+    with conn.transaction(force_rollback=True):
+        with conn.cursor() as cur:
+            cur.execute(f"SET LOCAL app.role = '{role}'")
+            cur.execute(f"SET LOCAL app.student_id = '{int(sid) if sid else ''}'")
+            cur.execute(f"SET LOCAL app.teacher_id = '{int(tid) if tid else ''}'")
+            cur.execute(sql, prepare=True)
+            if cur.description is None:
+                return [], []
+            return [d.name for d in cur.description], cur.fetchall()
+
+
 def _json(value):
     """Database values in a form that survives JSON."""
     if isinstance(value, Decimal):
@@ -94,7 +140,7 @@ def _json(value):
 _COMMENTS = re.compile(r"--[^\n]*|/\*.*?\*/", re.S)
 _WRITE_WORDS = re.compile(
     r"\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|"
-    r"vacuum|reindex|cluster|lock|comment|security|set|reset)\b",
+    r"vacuum|reindex|cluster|lock|comment|security|set|reset|set_config)\b",
     re.I,
 )
 
@@ -210,14 +256,18 @@ def get_schema() -> list[dict]:
 
 
 @mcp.tool
-def run_readonly_query(sql: str) -> dict:
+def run_readonly_query(sql: str, scope: dict | None = None) -> dict:
     """Execute one read-only SQL query (SELECT or WITH) against the academic
     records database and return the rows. Writes are refused. Results are
     capped at a maximum number of rows, and long-running queries time out.
-    Database errors are returned as messages so the query can be corrected."""
+    Database errors are returned as messages so the query can be corrected.
+    With a scope, the query runs under that user's identity and row-level
+    security returns only the rows they may see."""
     body = check_read_only(sql)
+    if scope is not None and scope.get("role") not in ("student", "teacher", "admin"):
+        raise ToolError("Invalid scope.")
     try:
-        columns, rows = _fetch(body)
+        columns, rows = _fetch_scoped(body, scope) if scope else _fetch(body)
     except psycopg.errors.QueryCanceled:
         raise ToolError(
             f"Query took longer than {STATEMENT_TIMEOUT_MS // 1000}s and was stopped."
@@ -236,6 +286,19 @@ def run_readonly_query(sql: str) -> dict:
         "row_count": min(len(rows), ROW_CAP),
         "truncated": truncated,
     }
+
+
+@mcp.tool
+def get_user_scope(user_id: int) -> dict:
+    """The authenticated user's role and the record they are linked to. Used by
+    the guard; the identity comes from the login session, never from the text
+    of a question."""
+    rows = _fetch("SELECT role, student_id, teacher_id FROM app_users WHERE user_id = %s",
+                  (int(user_id),))[1]
+    if not rows:
+        raise ToolError(f"No user with id {user_id}.")
+    role, student_id, teacher_id = rows[0]
+    return {"role": role, "student_id": student_id, "teacher_id": teacher_id}
 
 
 _examples_lock = threading.Lock()
