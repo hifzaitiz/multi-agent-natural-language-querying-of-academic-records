@@ -16,8 +16,10 @@ Two agents with separate prompts:
                   1. a database error needs no model: the exact error text
                      goes back to the writer. This is ground truth.
                   2. a query that ran is reviewed by the model, which sees the
-                     question, the relevant schema, the query and the first
-                     rows, and approves or names one concrete problem.
+                     question, the linked tables' column names, the query and
+                     the first rows, and approves or names one concrete problem.
+                     Its instructions list the data-quality traps explicitly,
+                     so it is given names only, not full descriptions.
 
 Two safeguards keep the critic from making things worse:
     * an empty result may be correct, and the writer is told it may keep
@@ -155,6 +157,16 @@ async def execute(s: State) -> State:
         return {"result": None, "error": str(exc)}
 
 
+def compact_schema(tables: list[str]) -> str:
+    """
+    Table and column names only. The critic's instructions already spell out
+    every data-quality trap, so it does not need the full descriptions the
+    writer gets; this saves about 900 tokens per question on the free tier.
+    """
+    return "\n".join(f"{t}({', '.join(c['name'] for c in v1._tables[t]['columns'])})"
+                     for t in tables)
+
+
 def _rows_text(result: dict) -> str:
     rows = result["rows"][:CRITIC_ROWS]
     return "\n".join(" | ".join("NULL" if v is None else str(v) for v in r)
@@ -187,7 +199,7 @@ async def critique(s: State) -> State:
         user = CRITIC_USER.format(role=s["role"], user_id=s["user_id"], identity=s["identity"],
                                   question=s["question"], sql=s["sql"], n=r["row_count"],
                                   more=more, cols=", ".join(r["columns"]), rows=_rows_text(r))
-        system = CRITIC_SYSTEM.replace("{schema}", s["schema"])
+        system = CRITIC_SYSTEM.replace("{schema}", compact_schema(s["tables"]))
         verdict, feedback = _parse_verdict(await asyncio.to_thread(llm.complete, system, user))
         by = "model"
         entry["rows"] = r["row_count"]
