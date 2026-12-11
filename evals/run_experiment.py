@@ -46,7 +46,7 @@ VERSIONS = {"v0": "agent.v0", "v1": "agent.v1", "v2": "agent.v2", "v3": "agent.v
 
 # Measured tokens per question, used to check a run fits today's free-tier
 # budget before it starts. Later versions make more calls and cost more.
-TOKENS_PER_QUESTION = {"v0": 3800, "v1": 2400, "v2": 3000, "v3": 5000, "v4": 5500, "v5": 5500}
+TOKENS_PER_QUESTION = {"v0": 3800, "v1": 2400, "v2": 3000, "v3": 7000, "v4": 5000, "v5": 5000}
 
 
 def main() -> None:
