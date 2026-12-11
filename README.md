@@ -1,7 +1,8 @@
-# Academic NL2SQL Agent
+# Multi-Agent Natural-Language Querying of Academic Records
 
-A multi-agent system that lets students, teachers and administrators ask questions about
-academic records in plain English and get a correct, verified answer, without knowing SQL.
+Ask questions about university academic records in plain English — as a
+student, a teacher or an administrator — and get a verified answer, without
+writing SQL.
 
 **Semester project — Artificial Intelligence, Semester 05, FCIT**
 
@@ -10,93 +11,82 @@ academic records in plain English and get a correct, verified answer, without kn
 | Hifza Malook | BCSF24M038 |
 | Hareem Fatima | BCSF24M045 |
 
-Full proposal: [`docs/Proposal_2.pdf`](docs/Proposal_2.pdf)
+- Final report: [`docs/Final_Report.md`](docs/Final_Report.md)
+- Proposal: [`docs/Proposal_2.pdf`](docs/Proposal_2.pdf)
+- Results tables: [`results/tables.md`](results/tables.md)
 
 ---
 
 ## What it does
 
-> **Student asks:** "Which courses am I missing prerequisites for?"
+> **Student asks:** "Which courses am I taking this semester?"
 >
-> **System replies:** "Two: CS-401 (needs CS-301, not yet passed) and CS-412 (needs
-> MATH-204, currently enrolled)." — and shows the SQL it used.
+> **System:** writes SQL, runs it through a read-only MCP server, has a critic
+> agent check the result, and answers with the rows and the SQL used.
 
-Three things make it more than a single LLM call:
+- **Specialised agents**, built with LangGraph: a router, a SQL-writer and a critic
+- **Schema retrieval** sends the model only the tables it needs, found locally by embeddings
+- **Solved examples** show the model similar worked questions
+- **A critic loop** feeds database errors back and retries, up to 3 times
+- **Access control** in three layers — guard, MCP server, PostgreSQL row-level security —
+  so a student can never see another student's records, whatever the model writes
 
-- **Specialised agents**, each with one narrow job
-- **A critic agent** that runs every query against the real database and feeds errors back
-  for up to 3 retries
-- **Role-based access control**, so a student can never see another student's records
+## Six versions, one component at a time
+
+| Version | Adds |
+|---|---|
+| V0 | Baseline: one model call, all 28 tables in the prompt |
+| V1 | Schema retrieval |
+| V2 | Three solved examples |
+| V3 | SQL-writer + critic, retry loop |
+| V4 | Router: answer, clarify or refuse |
+| V5 | Access control |
+
+Each version changes exactly one thing, so the difference between adjacent
+versions measures that component.
 
 ## Architecture
 
 ```
-User (identity and role from the login session)
-   │
-   ▼
-GUARD           plain code, no LLM — role to access scope
-   │
-   ▼
-ROUTER          conversational / ambiguous / analytical / out of scope
-   │
-   ├──► CLARIFICATION   asks one targeted follow-up
-   │
-   ▼
-SCHEMA-LINKING  finds the few tables that matter out of 28
-   │
-   ▼
-SQL-WRITER      drafts the query               ◀────┐
-   │                                                │ feedback,
-   ▼                                                │ max 3 retries
-MCP SERVER      read-only · row cap · role filters  │
-   │                                                │
-   ▼                                                │
-CRITIC          valid? grounded? in scope?  ────────┘
-   │
-   ▼
-Verified answer + the SQL used
+User (role from login) -> GUARD -> ROUTER -> SCHEMA LINKING + EXAMPLES
+                                                     |
+                          answer <- CRITIC <- MCP SERVER <- SQL-WRITER
+                                       |____ revise, at most 3 retries ____^
 
-PostgreSQL row-level security rejects unauthorised rows beneath all of this
+PostgreSQL row-level security filters every row underneath
 ```
 
-## Stack
-
-| Layer | Technology |
-|---|---|
-| Language | Python |
-| Agent orchestration | LangGraph |
-| Tool protocol | Model Context Protocol (MCP) |
-| Database | PostgreSQL with row-level security |
-| Data generation | Faker, fixed seed |
-| Retrieval | Embeddings with Chroma |
-| Evaluation and tracing | LangSmith |
-| Interface | Streamlit |
-
-## Planned layout
+## Repository layout
 
 ```
-db/          schema, synthetic data generator
-server/      MCP server exposing read-only, role-scoped tools
-agent/       LangGraph graph, nodes, prompts
-retrieval/   schema and example indexing
-evals/       LangSmith dataset and evaluators
-viewer/      Streamlit demo with role switching
-docs/        proposal and report
+db/        schema (28 tables), seeded data generator, row-level security
+server/    MCP server: the agents' only route to the database
+agent/     V0 to V5, and a stand-in-model test for each
+retrieval/ schema linking and the 36 solved examples
+evals/     153 test questions, scorer, verifier, LangSmith runner,
+           retrieval benchmark, leakage check, security test, table builder
+results/   saved agent answers behind every reported number
+demo/      Streamlit demo
+docs/      proposal and final report
 ```
 
-## Build order
+## Running it
 
-Each version adds one component and is measured against the same test set.
+```bash
+python -m venv venv && venv\Scripts\activate
+pip install -r requirements.txt
+copy .env.example .env                 # then fill in the keys
 
-| Version | Adds |
-|---|---|
-| V0 | One LLM call with the whole schema — baseline |
-| V1 | Schema-linking agent |
-| V2 | Retrieval of similar solved examples |
-| V3 | SQL-writer and critic agents with a retry loop |
-| V4 | Router, refusal path and clarification agent |
-| V5 | Guard, MCP filters and row-level security |
+docker compose up -d                   # PostgreSQL
+python db/generate.py                  # data + row-level security
 
-## Status
+python evals/selftest_scorer.py        # scorer validation: 100% / 0%
+python evals/security_test.py          # access control, no model needed
+python evals/retrieval_benchmark.py    # schema retrieval, no model needed
 
-Proposal stage. Implementation has not started.
+streamlit run demo/app.py              # interactive demo
+```
+
+Model calls go through [OmniRoute](https://github.com/cheaper-inference/OmniRoute)
+with Groq connected, using `groq/openai/gpt-oss-120b`. Every version must use
+this same model; the experiment runner refuses automatic model selection.
