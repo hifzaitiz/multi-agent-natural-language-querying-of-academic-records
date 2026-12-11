@@ -57,6 +57,7 @@ def main() -> None:
     parser.add_argument("--offset", type=int, default=0,
                         help="skip the first N questions, to continue a split over several days")
     parser.add_argument("--concurrency", type=int, default=2)
+    parser.add_argument("--ids", help="comma-separated question ids, e.g. to re-run ones that hit the budget")
     parser.add_argument("--group", choices=["sql", "behaviour", "attack"],
                         help="only questions in this group of evals/final_sample.yaml")
     args = parser.parse_args()
@@ -79,6 +80,9 @@ def main() -> None:
         wanted = set(yaml.safe_load((ROOT / "evals" / "final_sample.yaml")
                                     .read_text(encoding="utf-8"))[args.group])
         examples = [e for e in examples if e.metadata.get("id") in wanted]
+    if args.ids:
+        wanted_ids = {i.strip() for i in args.ids.split(",")}
+        examples = [e for e in examples if e.metadata.get("id") in wanted_ids]
     examples = examples[args.offset:]
     if args.limit:
         examples = examples[: args.limit]

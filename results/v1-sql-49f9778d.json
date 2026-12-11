@@ -1,0 +1,392 @@
+{
+ "experiment": "v1-sql-49f9778d",
+ "version": "v1",
+ "group": "sql",
+ "model": "groq/openai/gpt-oss-120b",
+ "runs": [
+  {
+   "id": "A19",
+   "category": "aggregation",
+   "question": "Which department has the highest average grade points?",
+   "output": {
+    "action": "answer",
+    "answer": "department_name | avg_grade_points\nData Science | 2.899421965317919",
+    "sql": "SELECT d.name AS department_name,\n       AVG(fg.grade_points) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN students s ON e.student_id = s.student_id\nJOIN sections sec ON e.section_id = sec.section_id\nJOIN course_offerings co ON sec.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN departments d ON c.dept_id = d.dept_id\nWHERE e.deleted_at IS NULL\n  AND s.deleted_at IS NULL\nGROUP BY d.dept_id, d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+    "tables": [
+     "assessment_marks",
+     "assessments",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 10.226391,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "A24",
+   "category": "aggregation",
+   "question": "What was the average SGPA in the Summer term?",
+   "output": {
+    "action": "answer",
+    "answer": "average_sgpa\n",
+    "sql": "SELECT AVG(sr.sgpa) AS average_sgpa\nFROM semester_results sr\nJOIN semesters s ON sr.semester_id = s.semester_id\nJOIN students st ON sr.student_id = st.student_id\nWHERE s.term ILIKE '%summer%'\n  AND st.deleted_at IS NULL;",
+    "tables": [
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "rec_hist",
+     "semester_results",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 1.977594,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "A26",
+   "category": "aggregation",
+   "question": "How many credit hours have our students earned in total?",
+   "output": {
+    "action": "answer",
+    "answer": "total_credit_hours\n7810",
+    "sql": "SELECT SUM(c.credit_hours) AS total_credit_hours\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN students s ON e.student_id = s.student_id\nJOIN sections sec ON e.section_id = sec.section_id\nJOIN course_offerings co ON sec.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nWHERE e.deleted_at IS NULL\n  AND s.deleted_at IS NULL;",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 2.442396,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J10",
+   "category": "multi_table_join",
+   "question": "How many credit hours have I earned so far?",
+   "output": {
+    "action": "answer",
+    "answer": "earned_credit_hours\n52",
+    "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS earned_credit_hours\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON e.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (\n    SELECT 1 FROM rec_hist rh\n    WHERE rh.enrolment_id = e.enrolment_id\n      AND rh.action_date = (\n        SELECT MAX(rh2.action_date)\n        FROM rec_hist rh2\n        WHERE rh2.enrolment_id = e.enrolment_id\n      )\n      AND rh.action = 'withdrawn'\n  );",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students",
+     "timetable_slots"
+    ]
+   },
+   "error": null,
+   "latency": 56.513279,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J23",
+   "category": "multi_table_join",
+   "question": "What is the average CGPA on each degree programme?",
+   "output": {
+    "action": "answer",
+    "answer": "programme_title | average_cgpa\nBS Computer Science | 2.7727586206896553\nBS Data Science | 2.5463636363636364\nBS Information Technology | 3.01625\nBS Mathematics | 3.1076190476190475\nBS Software Engineering | 2.9718181818181817\nMS Computer Science | 2.8466666666666667\nMS Data Science | 2.8455555555555554\nMS Software Engineering | 2.035",
+    "sql": "SELECT p.title AS programme_title,\n       AVG(sr.cgpa) AS average_cgpa\nFROM students s\nJOIN programmes p ON s.programme_id = p.programme_id\nLEFT JOIN LATERAL (\n    SELECT cgpa\n    FROM semester_results sr\n    WHERE sr.student_id = s.student_id\n    ORDER BY sr.semester_id DESC\n    LIMIT 1\n) sr ON true\nWHERE s.deleted_at IS NULL\n  AND sr.cgpa IS NOT NULL\nGROUP BY p.title\nORDER BY p.title;",
+    "tables": [
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "semester_results",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 1.998984,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J26",
+   "category": "multi_table_join",
+   "question": "Which students are taking courses from outside their own department?",
+   "output": {
+    "action": "answer",
+    "answer": "student_id | roll_no | name | student_department | course_code | course_title | course_department | term | year\n104 | BCSF23M104 | Cameron Fisher | Computer Science | IT-104 | Information Security | Information Technology | Spring | 2026\n72 | BCSF25M072 | Aaron Wise | Software Engineering | CS-103 | Data Structures | Computer Science | Fall | 2025\n27 | BCSF23M027 | Danny Morgan | Mathematics | IT-202 | Distributed Systems | Information Technology | Spring | 2025\n9 | BCSF23M009 | Nathan Maldonado | Information Technology | MATH-101 | Statistical Inference | Mathematics | Fall | 2025\n131 | BCSF25M131 | Michelle Brown | Software Engineering | MATH-102 | Linear Algebra | Mathematics | Fall | 2025\n126 | BCSF23M126 | David Wright | Information Technology | SE-204 | Technical Writing | Software Engineering | Fall | 2024\n20 | BCSF23M020 | Angelica Tucker | Information Technology | MATH-204 | Operations Research | Mathematics | Spring | 2024\n144 | BCSF23M144 | Joel Williams | Data Science | CS-302 | Digital Logic Design | Computer Science | Spring | 2025\n101 | BCSF24M101 | Erin Edwards | Software Engineering | CS-303 | Computer Architecture | Computer Science | Fall | 2024\n126 | BCSF23M126 | David Wright | Information Technology | CS-103 | Data Structures | Computer Science | Fall | 2023\n47 | BCSF23M047 | Whitney Peters | Data Science | IT-101 | Database Systems | Information Technology | Fall | 2025\n37 | BCSF23M037 | Gerald Hensley | Data Science | MATH-203 | Differential Equations | Mathematics | Spring | 2025\n89 | BCSF26M089 | Crystal Johnson | Mathematics | IT-104 | Information Security | Information Technology | Fall | 2026\n126 | BCSF23M126 | David Wright | Information Technology | DS-103 | Data Mining | Data Science | Fall | 2023\n113 | BCSF24M113 | Courtney Gonzalez | Information Technology | CS-304 | Artificial Intelligence | Computer Science | Spring | 2026\n135 | BCSF23M135 | Jamie Smith | Information Technology | CS-201 | Operating Systems | Computer Science | Spring | 2025\n4 | BCSF25M004 | Zachary Hicks | Software Engineering | CS-203 | Computer Graphics | Computer Science | Spring | 2026\n27 | BCSF23M027 | Danny Morgan | Mathematics | SE-302 | Final Year Project | Software Engineering | Fall | 2026\n104 | BCSF23M104 | Cameron Fisher | Computer Science | MATH-201 | Probability and Statistics | Mathematics | Spring | 2024\n55 | BCSF23M055 | Lisa Barnes | Mathematics | IT-102 | Web Technologies | Information Technology | Fall | 2024\n... and 180 more rows",
+    "sql": "SELECT DISTINCT s.student_id,\n       s.roll_no,\n       s.name,\n       sd.name AS student_department,\n       c.course_code,\n       c.title AS course_title,\n       cd.name AS course_department,\n       sem.term,\n       sem.year\nFROM students s\nJOIN programmes p ON s.programme_id = p.programme_id\nJOIN departments sd ON p.dept_id = sd.dept_id\nJOIN enrolments e ON s.student_id = e.student_id AND e.deleted_at IS NULL\nJOIN sections sec ON e.section_id = sec.section_id\nJOIN course_offerings co ON sec.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN departments cd ON c.dept_id = cd.dept_id\nJOIN semesters sem ON co.semester_id = sem.semester_id\nWHERE s.deleted_at IS NULL\n  AND sd.dept_id <> cd.dept_id;",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "students",
+     "teachers"
+    ]
+   },
+   "error": null,
+   "latency": 2.621126,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L06",
+   "category": "simple_lookup",
+   "question": "Which courses am I taking this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "course_code | title | section_label | semester_id\nCS-301 | Theory of Automata | A | 8\nCS-302 | Digital Logic Design | A | 8\nMATH-102 | Linear Algebra | B | 8\nSE-301 | Entrepreneurship | B | 8",
+    "sql": "SELECT DISTINCT c.course_code,\n       c.title,\n       s.section_label,\n       co.semester_id\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 54.833588,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L15",
+   "category": "simple_lookup",
+   "question": "How many teachers do we have?",
+   "output": {
+    "action": "answer",
+    "answer": "teacher_count\n25",
+    "sql": "SELECT COUNT(*) AS teacher_count FROM teachers;",
+    "tables": [
+     "app_users",
+     "assessment_marks",
+     "assessments",
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "stu_xref",
+     "students",
+     "teachers"
+    ]
+   },
+   "error": null,
+   "latency": 2.43564,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L24",
+   "category": "simple_lookup",
+   "question": "Which sections am I teaching this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "section_id | section_label | course_code | title\n75 | A | SE-203 | Professional Practices\n76 | B | SE-203 | Professional Practices\n83 | B | SE-301 | Entrepreneurship\n88 | A | SE-302 | Final Year Project",
+    "sql": "SELECT s.section_id,\n       s.section_label,\n       co.course_code,\n       c.title\nFROM section_teachers st\nJOIN sections s ON st.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nWHERE st.teacher_id = 3\n  AND co.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students",
+     "teachers"
+    ]
+   },
+   "error": null,
+   "latency": 2.622386,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T11",
+   "category": "trap",
+   "question": "Which students have attendance above 90 percent?",
+   "output": {
+    "action": "answer",
+    "answer": "student_id | roll_no | name | attendance_percent\n1 | BCSF26M001 | Judy Baker | 90.28\n146 | MCSF26M146 | Jamie Walton | 93.75",
+    "sql": "SELECT s.student_id,\n       s.roll_no,\n       s.name,\n       ROUND(100.0 * present_cnt / total_cnt, 2) AS attendance_percent\nFROM (\n    SELECT student_id,\n           COUNT(*) FILTER (WHERE lower(status) = 'present') AS present_cnt,\n           COUNT(*) AS total_cnt\n    FROM attendance\n    GROUP BY student_id\n) a\nJOIN students s ON s.student_id = a.student_id\nWHERE s.deleted_at IS NULL\n  AND (present_cnt::numeric / total_cnt) > 0.9;",
+    "tables": [
+     "attendance",
+     "enrolments",
+     "final_grades",
+     "scholarships",
+     "semester_results",
+     "semesters",
+     "student_scholarships",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 55.771682,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T20",
+   "category": "trap",
+   "question": "Which semesters did student 43 take CS-301 in?",
+   "output": {
+    "action": "answer",
+    "answer": "semester_id | term | year\n8 | Fall | 2026",
+    "sql": "SELECT DISTINCT s.semester_id, s.term, s.year\nFROM enrolments e\nJOIN students st ON e.student_id = st.student_id\nJOIN sections sec ON e.section_id = sec.section_id\nJOIN course_offerings co ON sec.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN semesters s ON co.semester_id = s.semester_id\nLEFT JOIN (\n   SELECT rh.enrolment_id, rh.action\n   FROM rec_hist rh\n   JOIN (\n      SELECT enrolment_id, MAX(action_date) AS max_date\n      FROM rec_hist\n      GROUP BY enrolment_id\n   ) latest ON rh.enrolment_id = latest.enrolment_id AND rh.action_date = latest.max_date\n) latest_action ON e.enrolment_id = latest_action.enrolment_id\nWHERE st.student_id = 43\n  AND st.deleted_at IS NULL\n  AND e.deleted_at IS NULL\n  AND c.course_code = 'CS-301'\n  AND (latest_action.action IS NULL OR latest_action.action <> 'withdrawn')\nORDER BY s.semester_id;",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 3.735636,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T22",
+   "category": "trap",
+   "question": "How many students withdrew from a course and were later reinstated?",
+   "output": {
+    "action": "answer",
+    "answer": "reinstated_students\n25",
+    "sql": "WITH withdrawn AS (\n  SELECT enrolment_id, MIN(action_date) AS wd\n  FROM rec_hist\n  WHERE lower(action) = 'withdrawn'\n  GROUP BY enrolment_id\n),\nreinstated AS (\n  SELECT enrolment_id, MIN(action_date) AS rd\n  FROM rec_hist\n  WHERE lower(action) = 'reinstated'\n  GROUP BY enrolment_id\n)\nSELECT COUNT(DISTINCT e.student_id) AS reinstated_students\nFROM withdrawn w\nJOIN reinstated r ON w.enrolment_id = r.enrolment_id AND r.rd > w.wd\nJOIN enrolments e ON e.enrolment_id = w.enrolment_id\nWHERE e.deleted_at IS NULL;",
+    "tables": [
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semesters",
+     "students"
+    ]
+   },
+   "error": null,
+   "latency": 2.497891,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  }
+ ]
+}

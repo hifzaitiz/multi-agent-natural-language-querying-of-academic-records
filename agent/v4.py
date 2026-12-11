@@ -18,6 +18,9 @@ Deviation from the proposal, made for the free-tier budget: the proposal
 lists the clarification step as a separate agent. Here the router writes the
 follow-up question in the same call that classifies the question.
 
+V4 uses V3's loop with the database-grounded critic and the fallback to the
+last working query (see agent/v3.py for why).
+
 Access control is not part of V4. A request for another person's data is not
 an out-of-scope question for the router; stopping it is V5's job.
 
@@ -150,7 +153,8 @@ graph = build()
 
 
 async def answer(question: str, role: str, user_id: int) -> dict:
-    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id},
+    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id,
+                                 "critic_mode": "database", "fallback": True},
                                 {"recursion_limit": 40})
     return state["output"]
 

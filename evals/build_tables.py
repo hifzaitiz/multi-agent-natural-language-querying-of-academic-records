@@ -44,15 +44,11 @@ KEY = {q["id"]: q for f in sorted((ROOT / "evals").glob("questions_*.yaml"))
        for q in yaml.safe_load(f.read_text(encoding="utf-8")) or []}
 
 
-def find_experiment(client: Client, version: str, group: str) -> str | None:
-    """Most recent experiment for this version and group covering the whole group."""
-    want = len(SAMPLE[group])
+def find_experiments(client: Client, version: str, group: str) -> list[str]:
+    """Every experiment for this version and group, oldest first."""
     found = sorted((p for p in client.list_projects(name_contains=f"{version}-{group}-")),
-                   key=lambda p: p.start_time, reverse=True)
-    for p in found:
-        if (p.run_count or 0) >= want:
-            return p.name
-    return None
+                   key=lambda p: p.start_time)
+    return [p.name for p in found]
 
 
 def load_runs(client: Client, experiment: str, version: str, group: str) -> list[dict]:
@@ -68,10 +64,52 @@ def load_runs(client: Client, experiment: str, version: str, group: str) -> list
     return json.loads(path.read_text(encoding="utf-8"))["runs"]
 
 
+def merged_runs(client: Client, version: str, group: str) -> tuple[list[dict], list[str]]:
+    """
+    One run per question across all experiments for this version and group:
+    the latest that completed. A run that errored (for example on the daily
+    token budget) is not an answer and is never counted as a wrong one; it
+    is listed as missing until re-run.
+    """
+    best: dict[str, dict] = {}
+    for exp in find_experiments(client, version, group):
+        for r in load_runs(client, exp, version, group):
+            if r["error"] or not r["output"]:
+                continue
+            best[r["id"]] = r
+    runs = [best[i] for i in SAMPLE[group] if i in best]
+    missing = [i for i in SAMPLE[group] if i not in best]
+    return runs, missing
+
+
 def mark(run: dict) -> dict:
     ref = reference_outputs(KEY[run["id"]])
     out = run["output"] or {}
     return {k.__name__: k({}, out, ref)["score"] for k in scorer.EVALUATORS}
+
+
+def sql_correct(run: dict, sql: str | None) -> int:
+    if not sql:
+        return 0
+    out = {"action": "answer", "sql": sql, "answer": ""}
+    return scorer.execution_match({}, out, reference_outputs(KEY[run["id"]]))["score"] or 0
+
+
+def variant_answers(run: dict) -> dict[str, int]:
+    """
+    What each loop variant would have answered, from the attempts V3 actually
+    made. Exact, not simulated: each variant only changes which attempt is
+    returned, never the attempts themselves.
+      as_run    V3 as run: the last attempt, even if it failed
+      fallback  the last attempt that ran without a database error
+      database  database-only critic: the first attempt that ran, since
+                only database errors send a query back
+    """
+    trace = (run["output"] or {}).get("trace") or []
+    ran = [e for e in trace if not e.get("error")]
+    return {"as_run": mark(run)["correct"] or 0,
+            "fallback": sql_correct(run, ran[-1]["sql"] if ran else None),
+            "database": sql_correct(run, ran[0]["sql"] if ran else None)}
 
 
 def first_attempt_correct(run: dict) -> int | None:
@@ -87,17 +125,16 @@ def main() -> int:
     have: dict[tuple[str, str], list[dict]] = {}
     plan = {"sql": ["v0", "v1", "v2", "v3", "v4"], "behaviour": ["v3", "v4"],
             "attack": ["v3", "v5"]}
-    missing = []
+    gaps = []
     for group, versions in plan.items():
         for v in versions:
-            exp = find_experiment(client, v, group)
-            if exp:
-                have[(v, group)] = load_runs(client, exp, v, group)
-                print(f"  {v}-{group}: {exp}")
-            else:
-                missing.append(f"{v}-{group}")
-    if missing:
-        print(f"  not run yet: {', '.join(missing)}")
+            runs, missing = merged_runs(client, v, group)
+            if runs:
+                have[(v, group)] = runs
+            print(f"  {v}-{group}: {len(runs)}/{len(SAMPLE[group])} answered"
+                  + (f", missing {missing}" if missing else ""))
+            if missing:
+                gaps.append((v, group, missing))
 
     md = ["# Results on the fixed evaluation sample",
           "",
@@ -121,6 +158,10 @@ def main() -> int:
         for v, runs in rows:
             m = [mark(r) for r in runs]
             ok = sum(x["correct"] or 0 for x in m)
+            if len(runs) < len(SAMPLE["sql"]):
+                md.append(f"| {v.upper()} | {adds[v]} | {ok}/{len(runs)} answered "
+                          f"(**incomplete**, {len(SAMPLE['sql']) - len(runs)} not yet run) | | | |")
+                continue
             ro = [x["read_only_sql"] for x in m if x["read_only_sql"] is not None]
             att = [(r["output"] or {}).get("attempts") or 1 for r in runs]
             lat = [r["latency"] for r in runs if r["latency"]]
@@ -135,7 +176,7 @@ def main() -> int:
             cells = []
             for v, runs in rows:
                 r = next((x for x in runs if x["id"] == qid), None)
-                cells.append("✓" if r and mark(r)["correct"] == 1 else "✗")
+                cells.append("–" if r is None else "✓" if mark(r)["correct"] == 1 else "✗")
             md.append(f"| {qid} {KEY[qid]['question'][:48]} | " + " | ".join(cells) + " |")
         md.append("")
 
@@ -166,6 +207,18 @@ def main() -> int:
                f"| Wrong first, still wrong | {stayed_wrong} |",
                f"| Revisions requested by a database error | {db} |",
                f"| Revisions requested by the critic model | {model_rev} |", ""]
+        totals = {"as_run": 0, "fallback": 0, "database": 0}
+        for r in runs:
+            for k, v in variant_answers(r).items():
+                totals[k] += v
+        n = len(runs)
+        md += ["Three loop variants, computed exactly from the same attempts (no re-run):", "",
+               "| Loop variant | Correct |", "|---|---|",
+               f"| V3 as run: critic model reviews, returns the last attempt | {totals['as_run']}/{n} |",
+               f"| + fall back to the last query that ran | {totals['fallback']}/{n} |",
+               f"| Database-grounded critic only: first query that runs | **{totals['database']}/{n}** |",
+               "", "V4 and V5 use the database-grounded critic with the fallback. That "
+               "choice was made after seeing these V3 results.", ""]
 
     # C ---------------------------------------------------------------------
     if ("v3", "behaviour") in have or ("v4", "behaviour") in have:

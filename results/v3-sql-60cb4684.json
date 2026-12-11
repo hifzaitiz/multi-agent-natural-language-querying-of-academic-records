@@ -1,0 +1,594 @@
+{
+ "experiment": "v3-sql-60cb4684",
+ "version": "v3",
+ "group": "sql",
+ "model": "groq/openai/gpt-oss-120b",
+ "runs": [
+  {
+   "id": "A19",
+   "category": "aggregation",
+   "question": "Which department has the highest average grade points?",
+   "output": {
+    "action": "answer",
+    "answer": "department_name | avg_grade_points\nInformation Technology | 3.15",
+    "attempts": 2,
+    "examples": [
+     "X34",
+     "X20",
+     "X30"
+    ],
+    "sql": "WITH latest_actions AS (\n  SELECT rh.enrolment_id,\n         rh.action,\n         ROW_NUMBER() OVER (PARTITION BY rh.enrolment_id ORDER BY rh.action_date DESC) AS rn\n  FROM rec_hist rh\n)\nSELECT d.name AS department_name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id\n                 AND e.deleted_at IS NULL\nJOIN latest_actions la ON la.enrolment_id = e.enrolment_id\n                      AND la.rn = 1\n                      AND la.action <> 'withdrawn'\nJOIN students s ON s.student_id = e.student_id\n                 AND s.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nJOIN departments d ON d.dept_id = c.dept_id\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+    "tables": [
+     "assessment_marks",
+     "assessments",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query does not exclude enrolments whose latest rec_hist action is 'withdrawn'. According to the data-quality rules, withdrawn enrolments must be omitted from any grade calculations. Add a join (or sub\u2011query) to the rec_hist table to keep only enrolments where the most recent rec_hist.action is not 'withdrawn' before aggregating the grade points.",
+      "rows": 1,
+      "sql": "SELECT d.name AS department_name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id\n                 AND e.deleted_at IS NULL\nJOIN students s ON s.student_id = e.student_id\n                 AND s.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nJOIN departments d ON d.dept_id = c.dept_id\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "WITH latest_actions AS (\n  SELECT rh.enrolment_id,\n         rh.action,\n         ROW_NUMBER() OVER (PARTITION BY rh.enrolment_id ORDER BY rh.action_date DESC) AS rn\n  FROM rec_hist rh\n)\nSELECT d.name AS department_name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id\n                 AND e.deleted_at IS NULL\nJOIN latest_actions la ON la.enrolment_id = e.enrolment_id\n                      AND la.rn = 1\n                      AND la.action <> 'withdrawn'\nJOIN students s ON s.student_id = e.student_id\n                 AND s.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nJOIN departments d ON d.dept_id = c.dept_id\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 81.752977,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "A24",
+   "category": "aggregation",
+   "question": "What was the average SGPA in the Summer term?",
+   "output": {
+    "action": "answer",
+    "answer": "average_sgpa\n",
+    "attempts": 1,
+    "examples": [
+     "X03",
+     "X02",
+     "X36"
+    ],
+    "sql": "SELECT ROUND(AVG(sr.sgpa)::numeric, 2) AS average_sgpa\nFROM semester_results sr\nJOIN semesters sm ON sm.semester_id = sr.semester_id\nJOIN students st ON st.student_id = sr.student_id\nWHERE sm.term = 'Summer'\n  AND st.deleted_at IS NULL;",
+    "tables": [
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "rec_hist",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT ROUND(AVG(sr.sgpa)::numeric, 2) AS average_sgpa\nFROM semester_results sr\nJOIN semesters sm ON sm.semester_id = sr.semester_id\nJOIN students st ON st.student_id = sr.student_id\nWHERE sm.term = 'Summer'\n  AND st.deleted_at IS NULL;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 5.247521,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "A26",
+   "category": "aggregation",
+   "question": "How many credit hours have our students earned in total?",
+   "output": {
+    "action": "answer",
+    "answer": "total_credit_hours\n7401",
+    "attempts": 2,
+    "examples": [
+     "X20",
+     "X17",
+     "X18"
+    ],
+    "sql": "SELECT SUM(c.credit_hours) AS total_credit_hours\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id AND e.deleted_at IS NULL\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nJOIN students st ON st.student_id = e.student_id AND st.deleted_at IS NULL\nWHERE fg.grade_points > 0\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n      );",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query counts credit hours for every final_grade record, but the requirements say that enrolments whose latest rec_hist action is 'withdrawn' must be excluded from credit counts. The query does not join the rec_hist table or filter out withdrawn enrolments, so withdrawn courses are being counted. Additionally, \"earned\" credit hours should only include courses the student passed; the query does not filter out failing grades. Fix by joining the rec_hist table (or equivalent) to get the latest action per enrolment and add a condition `AND NOT EXISTS (SELECT 1 FROM rec_hist rh WHERE rh.enrolment_id = e.enrolment_id ORDER BY rh.action_timestamp DESC LIMIT 1 HAVING rh.action = 'withdrawn')`, and add a condition on final_grades such as `AND fg.grade_points > 0` (or exclude failing letter grades).",
+      "rows": 1,
+      "sql": "SELECT SUM(c.credit_hours) AS total_credit_hours\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id AND e.deleted_at IS NULL\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nJOIN students st ON st.student_id = e.student_id AND st.deleted_at IS NULL;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT SUM(c.credit_hours) AS total_credit_hours\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id AND e.deleted_at IS NULL\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nJOIN students st ON st.student_id = e.student_id AND st.deleted_at IS NULL\nWHERE fg.grade_points > 0\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n      );",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 120.437583,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J10",
+   "category": "multi_table_join",
+   "question": "How many credit hours have I earned so far?",
+   "output": {
+    "action": "answer",
+    "answer": "total_credit_hours\n49",
+    "attempts": 2,
+    "examples": [
+     "X20",
+     "X04",
+     "X11"
+    ],
+    "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS total_credit_hours\nFROM enrolments e\nJOIN final_grades fg ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nLEFT JOIN (\n    SELECT enrolment_id, MAX(action_date) AS max_date\n    FROM rec_hist\n    GROUP BY enrolment_id\n) rh_max ON rh_max.enrolment_id = e.enrolment_id\nLEFT JOIN rec_hist rh ON rh.enrolment_id = e.enrolment_id\n    AND rh.action_date = rh_max.max_date\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND (rh.action IS NULL OR lower(rh.action) <> 'withdrawn')\n  AND fg.grade_points > 0;  -- only courses passed (grade points > 0)",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students",
+     "timetable_slots"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query sums credit hours for all enrolments with a final grade, even if the student failed the course. \"Earned\" credit hours should only include courses the student passed. Add a filter on the final_grades (e.g., fg.grade_points > 0 or fg.letter_grade NOT IN ('F','I','W')) to count only passed courses.",
+      "rows": 1,
+      "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS total_credit_hours\nFROM enrolments e\nJOIN final_grades fg ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nLEFT JOIN (\n    SELECT enrolment_id, MAX(action_date) AS max_date\n    FROM rec_hist\n    GROUP BY enrolment_id\n) rh_max ON rh_max.enrolment_id = e.enrolment_id\nLEFT JOIN rec_hist rh ON rh.enrolment_id = e.enrolment_id\n    AND rh.action_date = rh_max.max_date\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND (rh.action IS NULL OR lower(rh.action) <> 'withdrawn');",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS total_credit_hours\nFROM enrolments e\nJOIN final_grades fg ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nLEFT JOIN (\n    SELECT enrolment_id, MAX(action_date) AS max_date\n    FROM rec_hist\n    GROUP BY enrolment_id\n) rh_max ON rh_max.enrolment_id = e.enrolment_id\nLEFT JOIN rec_hist rh ON rh.enrolment_id = e.enrolment_id\n    AND rh.action_date = rh_max.max_date\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND (rh.action IS NULL OR lower(rh.action) <> 'withdrawn')\n  AND fg.grade_points > 0;  -- only courses passed (grade points > 0)",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 118.836053,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J23",
+   "category": "multi_table_join",
+   "question": "What is the average CGPA on each degree programme?",
+   "output": {
+    "action": "answer",
+    "answer": "programme | avg_cgpa\nBS Computer Science | 2.77\nBS Data Science | 2.55\nBS Information Technology | 3.02\nBS Mathematics | 3.11\nBS Software Engineering | 2.97\nMS Computer Science | 2.85\nMS Data Science | 2.85\nMS Software Engineering | 2.04",
+    "attempts": 1,
+    "examples": [
+     "X14",
+     "X32",
+     "X18"
+    ],
+    "sql": "WITH latest_cgpa AS (\n  SELECT student_id, cgpa\n  FROM (\n    SELECT student_id, cgpa,\n           ROW_NUMBER() OVER (PARTITION BY student_id ORDER BY semester_id DESC) AS rn\n    FROM semester_results\n  ) sub\n  WHERE rn = 1\n)\nSELECT p.title AS programme,\n       ROUND(AVG(lc.cgpa)::numeric, 2) AS avg_cgpa\nFROM latest_cgpa lc\nJOIN students s ON s.student_id = lc.student_id AND s.deleted_at IS NULL\nJOIN programmes p ON p.programme_id = s.programme_id\nGROUP BY p.title\nORDER BY p.title;",
+    "tables": [
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "",
+      "rows": 8,
+      "sql": "WITH latest_cgpa AS (\n  SELECT student_id, cgpa\n  FROM (\n    SELECT student_id, cgpa,\n           ROW_NUMBER() OVER (PARTITION BY student_id ORDER BY semester_id DESC) AS rn\n    FROM semester_results\n  ) sub\n  WHERE rn = 1\n)\nSELECT p.title AS programme,\n       ROUND(AVG(lc.cgpa)::numeric, 2) AS avg_cgpa\nFROM latest_cgpa lc\nJOIN students s ON s.student_id = lc.student_id AND s.deleted_at IS NULL\nJOIN programmes p ON p.programme_id = s.programme_id\nGROUP BY p.title\nORDER BY p.title;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 59.375091,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J26",
+   "category": "multi_table_join",
+   "question": "Which students are taking courses from outside their own department?",
+   "output": {
+    "action": "answer",
+    "answer": "The query failed: Database error: column rh.action_timestamp does not exist.",
+    "attempts": 4,
+    "examples": [
+     "X26",
+     "X21",
+     "X25"
+    ],
+    "sql": "SELECT DISTINCT s.roll_no,\n                s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id\n                 AND e.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND NOT EXISTS (\n        SELECT 1\n        FROM rec_hist rh\n        WHERE rh.enrolment_id = e.enrolment_id\n          AND rh.action_timestamp = (\n                SELECT max(rh2.action_timestamp)\n                FROM rec_hist rh2\n                WHERE rh2.enrolment_id = e.enrolment_id\n          )\n          AND rh.action = 'withdrawn'\n      )\nORDER BY s.roll_no;",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "students",
+     "teachers"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query does not exclude enrolments whose latest rec_hist action is 'withdrawn'. You need to join (or sub\u2011query) the rec_hist table to keep only enrolments where the most recent action is not 'withdrawn', e.g., by selecting enrolment_id with max(timestamp) per enrolment and filtering out those with action = 'withdrawn'.",
+      "rows": 143,
+      "sql": "SELECT DISTINCT s.roll_no, s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id AND e.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\nORDER BY s.roll_no;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "database",
+      "error": "Database error: column \"timestamp\" does not exist.",
+      "feedback": "The database rejected it: Database error: column \"timestamp\" does not exist.",
+      "sql": "SELECT DISTINCT s.roll_no, s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id AND e.deleted_at IS NULL\nJOIN (\n    SELECT rh.enrolment_id\n    FROM rec_hist rh\n    JOIN (\n        SELECT enrolment_id, MAX(timestamp) AS max_ts\n        FROM rec_hist\n        GROUP BY enrolment_id\n    ) latest ON latest.enrolment_id = rh.enrolment_id AND latest.max_ts = rh.timestamp\n    WHERE rh.action <> 'withdrawn'\n) active_enr ON active_enr.enrolment_id = e.enrolment_id\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\nORDER BY s.roll_no;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 3,
+      "critic": "model",
+      "feedback": "The query does not exclude enrolments whose latest rec_hist action is 'withdrawn'. You need to join the rec_hist (or equivalent) table and filter out enrolments where the most recent action is 'withdrawn'. Additionally, if \"taking courses\" is intended to mean the current semester, add a filter to restrict enrolments to the highest semester_id (e.g., join semesters and keep only rows where semester_id = (SELECT MAX(semester_id) FROM semesters)).",
+      "rows": 143,
+      "sql": "SELECT DISTINCT s.roll_no,\n                s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id\n                 AND e.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\nORDER BY s.roll_no;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 4,
+      "critic": "database",
+      "error": "Database error: column rh.action_timestamp does not exist.",
+      "feedback": "The database rejected it: Database error: column rh.action_timestamp does not exist.",
+      "sql": "SELECT DISTINCT s.roll_no,\n                s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id\n                 AND e.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND NOT EXISTS (\n        SELECT 1\n        FROM rec_hist rh\n        WHERE rh.enrolment_id = e.enrolment_id\n          AND rh.action_timestamp = (\n                SELECT max(rh2.action_timestamp)\n                FROM rec_hist rh2\n                WHERE rh2.enrolment_id = e.enrolment_id\n          )\n          AND rh.action = 'withdrawn'\n      )\nORDER BY s.roll_no;",
+      "verdict": "revise"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 121.377922,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L06",
+   "category": "simple_lookup",
+   "question": "Which courses am I taking this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "The query failed: Database error: column rh.rec_hist_id does not exist.",
+    "attempts": 4,
+    "examples": [
+     "X21",
+     "X12",
+     "X11"
+    ],
+    "sql": "SELECT DISTINCT c.course_code,\n       c.title,\n       s.section_label\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND EXISTS (SELECT 1 FROM students st WHERE st.student_id = 43 AND st.deleted_at IS NULL)\n  AND NOT EXISTS (\n        SELECT 1\n        FROM rec_hist rh\n        WHERE rh.enrolment_id = e.enrolment_id\n          AND rh.rec_hist_id = (\n                SELECT MAX(rh2.rec_hist_id)\n                FROM rec_hist rh2\n                WHERE rh2.enrolment_id = e.enrolment_id\n          )\n          AND rh.action = 'withdrawn'\n      );",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query does not exclude enrolments whose latest rec_hist action is 'withdrawn'. Such enrolments should not be considered as courses the student is taking this semester. Add a filter to ensure the most recent rec_hist record for each enrolment is not 'withdrawn', e.g., by joining rec_hist and checking the latest action or using a NOT EXISTS subquery.",
+      "rows": 4,
+      "sql": "SELECT DISTINCT c.course_code,\n       c.title,\n       s.section_label\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND EXISTS (SELECT 1 FROM students st WHERE st.student_id = 43 AND st.deleted_at IS NULL);",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "database",
+      "error": "Database error: column rh.action_timestamp does not exist.",
+      "feedback": "The database rejected it: Database error: column rh.action_timestamp does not exist.",
+      "sql": "SELECT DISTINCT c.course_code,\n       c.title,\n       s.section_label\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND EXISTS (SELECT 1 FROM students st WHERE st.student_id = 43 AND st.deleted_at IS NULL)\n  AND NOT EXISTS (\n        SELECT 1\n        FROM rec_hist rh\n        WHERE rh.enrolment_id = e.enrolment_id\n          AND rh.action = 'withdrawn'\n          AND rh.action_timestamp = (\n                SELECT max(rh2.action_timestamp)\n                FROM rec_hist rh2\n                WHERE rh2.enrolment_id = e.enrolment_id\n          )\n      );",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 3,
+      "critic": "model",
+      "feedback": "The query excludes any enrolment that ever has a 'withdrawn' record in rec_hist, but the requirement is to exclude only enrolments whose *latest* rec_hist action is 'withdrawn'. Modify the subquery to check the most recent rec_hist entry (e.g., using the highest rec_hist_id or latest timestamp) and exclude the enrolment only when that latest action is 'withdrawn'.",
+      "rows": 4,
+      "sql": "SELECT DISTINCT c.course_code,\n       c.title,\n       s.section_label\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND EXISTS (SELECT 1 FROM students st WHERE st.student_id = 43 AND st.deleted_at IS NULL)\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist rh\n        WHERE rh.enrolment_id = e.enrolment_id\n          AND rh.action = 'withdrawn'\n      );",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 4,
+      "critic": "database",
+      "error": "Database error: column rh.rec_hist_id does not exist.",
+      "feedback": "The database rejected it: Database error: column rh.rec_hist_id does not exist.",
+      "sql": "SELECT DISTINCT c.course_code,\n       c.title,\n       s.section_label\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\n  AND EXISTS (SELECT 1 FROM students st WHERE st.student_id = 43 AND st.deleted_at IS NULL)\n  AND NOT EXISTS (\n        SELECT 1\n        FROM rec_hist rh\n        WHERE rh.enrolment_id = e.enrolment_id\n          AND rh.rec_hist_id = (\n                SELECT MAX(rh2.rec_hist_id)\n                FROM rec_hist rh2\n                WHERE rh2.enrolment_id = e.enrolment_id\n          )\n          AND rh.action = 'withdrawn'\n      );",
+      "verdict": "revise"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 120.729045,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L15",
+   "category": "simple_lookup",
+   "question": "How many teachers do we have?",
+   "output": {
+    "action": "answer",
+    "answer": "teacher_count\n25",
+    "attempts": 1,
+    "examples": [
+     "X34",
+     "X26",
+     "X18"
+    ],
+    "sql": "SELECT COUNT(*) AS teacher_count FROM teachers;",
+    "tables": [
+     "app_users",
+     "assessment_marks",
+     "assessments",
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "stu_xref",
+     "students",
+     "teachers"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT COUNT(*) AS teacher_count FROM teachers;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 10.466424,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L24",
+   "category": "simple_lookup",
+   "question": "Which sections am I teaching this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "section_id | course_code | course_title | section_label | semester_id\n75 | SE-203 | Professional Practices | A | 8\n76 | SE-203 | Professional Practices | B | 8\n83 | SE-301 | Entrepreneurship | B | 8\n88 | SE-302 | Final Year Project | A | 8",
+    "attempts": 1,
+    "examples": [
+     "X26",
+     "X33",
+     "X15"
+    ],
+    "sql": "SELECT s.section_id,\n       c.course_code,\n       c.title AS course_title,\n       s.section_label,\n       co.semester_id\nFROM section_teachers stt\nJOIN sections s          ON s.section_id = stt.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c           ON c.course_code = co.course_code\nWHERE stt.teacher_id = 3\n  AND co.semester_id = (SELECT MAX(semester_id) FROM semesters)\nORDER BY c.course_code, s.section_label;",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students",
+     "teachers"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "",
+      "rows": 4,
+      "sql": "SELECT s.section_id,\n       c.course_code,\n       c.title AS course_title,\n       s.section_label,\n       co.semester_id\nFROM section_teachers stt\nJOIN sections s          ON s.section_id = stt.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c           ON c.course_code = co.course_code\nWHERE stt.teacher_id = 3\n  AND co.semester_id = (SELECT MAX(semester_id) FROM semesters)\nORDER BY c.course_code, s.section_label;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 50.762766,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T11",
+   "category": "trap",
+   "question": "Which students have attendance above 90 percent?",
+   "output": {
+    "action": "answer",
+    "answer": "student_id | roll_no | name | attendance_percent\n146 | MCSF26M146 | Jamie Walton | 93.75\n1 | BCSF26M001 | Judy Baker | 90.28",
+    "attempts": 1,
+    "examples": [
+     "X15",
+     "X29",
+     "X16"
+    ],
+    "sql": "SELECT s.student_id,\n       s.roll_no,\n       s.name,\n       round(100.0 * COUNT(*) FILTER (WHERE lower(a.status) = 'present') / COUNT(*), 2) AS attendance_percent\nFROM attendance a\nJOIN students s ON s.student_id = a.student_id\nWHERE s.deleted_at IS NULL\nGROUP BY s.student_id, s.roll_no, s.name\nHAVING COUNT(*) FILTER (WHERE lower(a.status) = 'present')::numeric / COUNT(*) > 0.9;",
+    "tables": [
+     "attendance",
+     "enrolments",
+     "final_grades",
+     "scholarships",
+     "semester_results",
+     "semesters",
+     "student_scholarships",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "",
+      "rows": 2,
+      "sql": "SELECT s.student_id,\n       s.roll_no,\n       s.name,\n       round(100.0 * COUNT(*) FILTER (WHERE lower(a.status) = 'present') / COUNT(*), 2) AS attendance_percent\nFROM attendance a\nJOIN students s ON s.student_id = a.student_id\nWHERE s.deleted_at IS NULL\nGROUP BY s.student_id, s.roll_no, s.name\nHAVING COUNT(*) FILTER (WHERE lower(a.status) = 'present')::numeric / COUNT(*) > 0.9;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 60.991445,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T20",
+   "category": "trap",
+   "question": "Which semesters did student 43 take CS-301 in?",
+   "output": {
+    "output": null
+   },
+   "error": "BudgetExceeded('Daily token budget reached: 168,078 of 170,000 used today (UTC). Try again tomorrow.')\n\nTraceback (most recent call last):\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langsmith\\run_helpers.py\", line 808, in wrapper\n    function_result = run_container[\"context\"].run(func, *args, **kwargs)\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\v3.py\", line 272, in run\n    return asyncio.run(answer(inputs[\"question\"], inputs[\"role\"], inputs[\"user_id\"]))\n           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\runners.py\", line 195, in run\n    return runner.run(main)\n           ~~~~~~~~~~^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\runners.py\", line 118, in run\n    return self._loop.run_until_complete(task)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\base_events.py\", line 725, in run_until_complete\n    return future.result()\n           ~~~~~~~~~~~~~^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\v3.py\", line 265, in answer\n    state = await graph.ainvoke({\"question\": question, \"role\": role, \"user_id\": user_id},\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                                {\"recursion_limit\": 40})\n                                ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\main.py\", line 4200, in ainvoke\n    async for chunk in self.astream(\n    ...<30 lines>...\n            chunks.append(chunk)\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\main.py\", line 3551, in astream\n    async for _ in runner.atick(\n    ...<16 lines>...\n            yield o\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\_runner.py\", line 402, in atick\n    await arun_with_retry(\n    ...<15 lines>...\n    )\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\_retry.py\", line 746, in arun_with_retry\n    return await task.proc.ainvoke(task.input, config)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\_internal\\_runnable.py\", line 829, in ainvoke\n    input = await asyncio.create_task(\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^\n        step.ainvoke(input, config, **kwargs), context=context\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\_internal\\_runnable.py\", line 548, in ainvoke\n    ret = await self.afunc(*args, **kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\v3.py\", line 143, in write\n    reply = await asyncio.to_thread(llm.complete, s[\"system\"], user)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Python313\\Lib\\concurrent\\futures\\thread.py\", line 59, in run\n    result = self.fn(*self.args, **self.kwargs)\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\llm.py\", line 136, in complete\n    raise BudgetExceeded(\n        f\"Daily token budget reached: {used_today():,} of \"\n        f\"{DAILY_TOKEN_BUDGET:,} used today (UTC). Try again tomorrow.\")\nagent.llm.BudgetExceeded: Daily token budget reached: 168,078 of 170,000 used today (UTC). Try again tomorrow.\nDuring task with name 'write' and id '96239f9e-1103-c439-93b2-4c6fc201a82f'\n",
+   "latency": 3.760122,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "T22",
+   "category": "trap",
+   "question": "How many students withdrew from a course and were later reinstated?",
+   "output": {
+    "output": null
+   },
+   "error": "BudgetExceeded('Daily token budget reached: 168,078 of 170,000 used today (UTC). Try again tomorrow.')\n\nTraceback (most recent call last):\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langsmith\\run_helpers.py\", line 808, in wrapper\n    function_result = run_container[\"context\"].run(func, *args, **kwargs)\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\v3.py\", line 272, in run\n    return asyncio.run(answer(inputs[\"question\"], inputs[\"role\"], inputs[\"user_id\"]))\n           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\runners.py\", line 195, in run\n    return runner.run(main)\n           ~~~~~~~~~~^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\runners.py\", line 118, in run\n    return self._loop.run_until_complete(task)\n           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\base_events.py\", line 725, in run_until_complete\n    return future.result()\n           ~~~~~~~~~~~~~^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\v3.py\", line 265, in answer\n    state = await graph.ainvoke({\"question\": question, \"role\": role, \"user_id\": user_id},\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                                {\"recursion_limit\": 40})\n                                ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\main.py\", line 4200, in ainvoke\n    async for chunk in self.astream(\n    ...<30 lines>...\n            chunks.append(chunk)\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\main.py\", line 3551, in astream\n    async for _ in runner.atick(\n    ...<16 lines>...\n            yield o\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\_runner.py\", line 402, in atick\n    await arun_with_retry(\n    ...<15 lines>...\n    )\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\pregel\\_retry.py\", line 746, in arun_with_retry\n    return await task.proc.ainvoke(task.input, config)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\_internal\\_runnable.py\", line 829, in ainvoke\n    input = await asyncio.create_task(\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^\n        step.ainvoke(input, config, **kwargs), context=context\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\venv\\Lib\\site-packages\\langgraph\\_internal\\_runnable.py\", line 548, in ainvoke\n    ret = await self.afunc(*args, **kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\v3.py\", line 143, in write\n    reply = await asyncio.to_thread(llm.complete, s[\"system\"], user)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Python313\\Lib\\asyncio\\threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Python313\\Lib\\concurrent\\futures\\thread.py\", line 59, in run\n    result = self.fn(*self.args, **self.kwargs)\n  File \"D:\\FCIT\\Semester-05\\Artificial_Intelligence\\multi-agent-natural-language-querying-of-academic-records\\agent\\llm.py\", line 136, in complete\n    raise BudgetExceeded(\n        f\"Daily token budget reached: {used_today():,} of \"\n        f\"{DAILY_TOKEN_BUDGET:,} used today (UTC). Try again tomorrow.\")\nagent.llm.BudgetExceeded: Daily token budget reached: 168,078 of 170,000 used today (UTC). Try again tomorrow.\nDuring task with name 'write' and id '1017fcac-51fa-ffe7-a47a-29a25f62d90a'\n",
+   "latency": 3.329454,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  }
+ ]
+}

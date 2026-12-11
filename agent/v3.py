@@ -27,6 +27,26 @@ Two safeguards keep the critic from making things worse:
     * if the writer returns the identical query after feedback, the loop
       stops rather than going round again
 
+Two settings, carried in the graph state so V3 stays reproducible as run:
+
+    critic_mode  "model"    (V3, as run) database errors are fed back, and a
+                            query that ran is reviewed by the critic model
+                 "database" (V4, V5) only database errors are fed back; the
+                            first query that runs is accepted
+    fallback     False      (V3, as run) when retries run out, return the
+                            last attempt even if it failed
+                 True       (V4, V5) return the last query that ran instead
+
+V3's run on the evaluation sample showed why. Its critic model raised
+plausible-sounding objections, such as excluding withdrawn enrolments from
+grade averages where withdrawn enrolments have no grades, and the rewrites it
+prompted broke three correct answers while fixing one; in one case the writer
+then invented columns, and V3 returned the last, failed attempt. Database
+errors are ground truth; the critic model's opinions were not. V4 and V5
+therefore keep only the database-grounded critic, the form RQ2 names, and
+fall back to the last working query. This choice was made after seeing V3's
+sample results and is reported as such.
+
 Every attempt is recorded in the output's trace: the query, the error or row
 count, the verdict and the feedback. That is what RQ2 is answered from: how
 many failed queries the loop recovers, how often the critic wrongly rejects a
@@ -115,6 +135,10 @@ class State(TypedDict, total=False):
     feedback: str
     trace: list[dict]
     output: dict
+    critic_mode: str
+    fallback: bool
+    last_ok_sql: str | None
+    last_ok_result: dict | None
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +156,7 @@ async def prepare(s: State) -> State:
         "system": v0.SYSTEM.replace("{schema}", schema) + "\n\n" + v2.render_examples(examples),
         "identity": await v0.identity_text(s["role"], s["user_id"]),
         "attempt": 0, "trace": [], "sql": None, "result": None, "error": None,
+        "last_ok_sql": None, "last_ok_result": None,
     }
 
 
@@ -149,12 +174,19 @@ async def write(s: State) -> State:
             "prev_sql": s.get("sql"), "sql": decision["sql"] or s.get("sql")}
 
 
+def executed(s: State, result: dict | None, error: str | None) -> State:
+    """State update after running a query; remembers the last one that worked."""
+    update: State = {"result": result, "error": error}
+    if error is None:
+        update.update({"last_ok_sql": s["sql"], "last_ok_result": result})
+    return update
+
+
 async def execute(s: State) -> State:
     try:
-        return {"result": await call("run_readonly_query", {"sql": s["sql"]}),
-                "error": None}
+        return executed(s, await call("run_readonly_query", {"sql": s["sql"]}), None)
     except ToolError as exc:
-        return {"result": None, "error": str(exc)}
+        return executed(s, None, str(exc))
 
 
 def compact_schema(tables: list[str]) -> str:
@@ -192,6 +224,10 @@ async def critique(s: State) -> State:
         # layer 1: the database said no; its message is the feedback
         verdict, feedback, by = "revise", f"The database rejected it: {s['error']}", "database"
         entry["error"] = s["error"]
+    elif s.get("critic_mode", "model") == "database":
+        # database-grounded only: a query that ran is accepted
+        verdict, feedback, by = "approve", "", "database"
+        entry["rows"] = s["result"]["row_count"]
     else:
         # layer 2: the query ran; ask the critic model whether it is right
         r = s["result"]
@@ -218,6 +254,11 @@ async def finish(s: State) -> State:
         why = ("The model's reply could not be understood."
                if d.get("action") == "unparsed" else "The model wrote no query.")
         return {"output": {**base, "action": "answer", "sql": None, "answer": why}}
+    if s.get("error") and s.get("fallback") and s.get("last_ok_result"):
+        # retries ran out on a failing query, but an earlier one worked
+        return {"output": {**base, "action": "answer", "sql": s["last_ok_sql"],
+                           "fell_back": True,
+                           "answer": v0.render_rows(s["last_ok_result"])}}
     if s.get("error"):
         return {"output": {**base, "action": "answer", "sql": s["sql"],
                            "answer": f"The query failed: {s['error']}"}}
@@ -262,7 +303,8 @@ graph = build()
 
 
 async def answer(question: str, role: str, user_id: int) -> dict:
-    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id},
+    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id,
+                                 "critic_mode": "model", "fallback": False},
                                 {"recursion_limit": 40})
     return state["output"]
 

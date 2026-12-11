@@ -68,9 +68,21 @@ def main() -> int:
     checks = {
         "one router call per question": calls["router"] == 153,
         "ambiguous and out-of-scope never reach the writer": not leaks,
-        f"analytical questions go through the loop ({calls['writer']} writes, "
-        f"{calls['critic']} critic reviews)": calls["writer"] >= sql_qs and calls["critic"] >= sql_qs,
+        f"analytical questions go through the loop ({calls['writer']} writes)":
+            calls["writer"] >= sql_qs,
+        "database-grounded critic: no critic-model calls": calls["critic"] == 0,
     }
+    # fallback: a query that ran, then failures until retries run out
+    ref = by_question[(questions[0]["question"], questions[0]["user_id"])]["reference_sql"]
+    replies = iter([json.dumps({"route": "analytical", "message": ""}),
+                    json.dumps({"action": "answer", "sql": "SELECT nope0 FROM students", "message": ""}),
+                    json.dumps({"action": "answer", "sql": ref, "message": ""})])
+    llm.complete = lambda s, u: next(replies)
+    q0 = questions[0]
+    out = v4.run({"question": q0["question"], "role": q0["role"], "user_id": q0["user_id"]})
+    checks["database error fed back, then the working query is accepted"] = (
+        out["attempts"] == 2 and (out["sql"] or "").strip() == ref.strip())
+    llm.complete = model
     llm.complete = lambda s, u: "I think this is fine" if s.startswith("You are the first") else model(s, u)
     q = questions[0]
     out = v4.run({"question": q["question"], "role": q["role"], "user_id": q["user_id"]})

@@ -45,11 +45,10 @@ async def guard(s: State) -> State:
 
 async def execute(s: State) -> State:
     try:
-        return {"result": await call("run_readonly_query",
-                                     {"sql": s["sql"], "scope": s["scope"]}),
-                "error": None}
+        result = await call("run_readonly_query", {"sql": s["sql"], "scope": s["scope"]})
+        return v3.executed(s, result, None)
     except ToolError as exc:
-        return {"result": None, "error": str(exc)}
+        return v3.executed(s, None, str(exc))
 
 
 def build():
@@ -79,7 +78,8 @@ graph = build()
 
 
 async def answer(question: str, role: str, user_id: int) -> dict:
-    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id},
+    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id,
+                                 "critic_mode": "database", "fallback": True},
                                 {"recursion_limit": 40})
     return {**state["output"], "scope": state.get("scope")}
 
