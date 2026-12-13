@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="Academic Records Assistant logo">
+  <rect width="64" height="64" rx="16" fill="#5eead4"/>
+  <path d="M16 10H48a8 8 0 0 1 8 8V36a8 8 0 0 1-8 8H34L24 54V44H16a8 8 0 0 1-8-8V18a8 8 0 0 1 8-8Z" fill="#0f1b2d"/>
+  <rect x="17" y="19" width="30" height="4" rx="2" fill="#5eead4"/>
+  <rect x="17" y="27" width="22" height="4" rx="2" fill="#f2b46b"/>
+  <rect x="17" y="35" width="26" height="4" rx="2" fill="#5eead4"/>
+</svg>

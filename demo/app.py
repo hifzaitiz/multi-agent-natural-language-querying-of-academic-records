@@ -269,7 +269,9 @@ def ask(version: str, question: str, role: str, user_id: int) -> dict:
 def pipeline_html(version: str) -> str:
     n = int(version[1])
     cells = "".join(
-        f'<div class="s {"on" if n >= since else ""} {"ai" if ai else ""}">{label}</div>'
+        f'<div class="s {"on" if n >= since else ""} '
+        # V4 and V5 use the database as the critic (no model call); only V3 asks a model
+        f'{"ai" if ai and not (label == "Critic" and n >= 4) else ""}">{label}</div>'
         for label, ai, since in PIPELINE)
     return (f'<div class="pipe" data-version="{version}">{cells}</div>'
             '<div class="pipe-note">Steps in <i>teal</i> are made by the AI model; the rest are '
@@ -350,10 +352,22 @@ def sign_in(username: str, password: str) -> None:
     st.session_state.pop("login_error", None)
 
 
+def logo_svg(size: int) -> str:
+    """The project mark: a chat bubble (the question) holding table rows (the records)."""
+    return (f'<svg width="{size}" height="{size}" viewBox="0 0 64 64" role="img" '
+            'aria-label="Academic Records Assistant logo" style="display:block;">'
+            '<rect width="64" height="64" rx="16" fill="#5eead4"/>'
+            '<path d="M16 10H48a8 8 0 0 1 8 8V36a8 8 0 0 1-8 8H34L24 54V44H16a8 8 0 0 1-8-8V18a8 8 0 0 1 8-8Z" fill="#0f1b2d"/>'
+            '<rect x="17" y="19" width="30" height="4" rx="2" fill="#5eead4"/>'
+            '<rect x="17" y="27" width="22" height="4" rx="2" fill="#f2b46b"/>'
+            '<rect x="17" y="35" width="26" height="4" rx="2" fill="#5eead4"/></svg>')
+
+
 def login_screen() -> None:
     left, gap, right = st.columns([1.15, 0.12, 1])
     with left:
         st.markdown(f"""
+          {logo_svg(72)}
           <div class="brand">Academic Records Assistant</div>
           <div class="lede">Ask about courses, marks, attendance and fees in plain English.
           You only ever see the records your account is allowed to see.</div>
@@ -393,6 +407,7 @@ def sidebar(user: dict) -> str:
     with st.sidebar:
         color = ROLE_COLOR[user["role"]]
         st.markdown(f"""
+          <div style="margin-bottom:14px;">{logo_svg(40)}</div>
           <div class="id-name">{html.escape(user['name'])}</div>
           <div class="id-line">{describe(user)}</div>
           <div class="id-line">Signed in as <code>{html.escape(user['username'])}</code></div>
@@ -473,8 +488,12 @@ def chat_screen(user: dict) -> None:
     st.rerun()
 
 
+_ICON_FILE = Path(__file__).resolve().parent.parent / "docs" / "assets" / "logo-128.png"
+ICON = str(_ICON_FILE) if _ICON_FILE.exists() else ":material/school:"
+
+
 def main() -> None:
-    st.set_page_config(page_title="Academic Records Assistant", page_icon=":material/school:",
+    st.set_page_config(page_title="Academic Records Assistant", page_icon=ICON,
                        layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
     if "user" not in st.session_state:
