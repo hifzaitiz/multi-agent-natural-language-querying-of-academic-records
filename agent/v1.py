@@ -53,6 +53,10 @@ async def index() -> SchemaIndex:
 async def linked_schema(question: str, role: str) -> tuple[list[str], str]:
     idx = await index()
     names = idx.link(question, K, EXPAND, role=role, extras=EXTRAS)
+    if len(names) < 2:
+        # k=8 never legitimately yields one table; the embedding search failed.
+        # Fail loudly so the run is recorded as an error, not a wrong answer.
+        raise RuntimeError(f"schema retrieval returned only {names}")
     # keep the catalogue order so the prompt reads the same way V0's does
     ordered = [t for t in _tables if t in set(names)]
     return ordered, v0.render_schema([_tables[t] for t in ordered])

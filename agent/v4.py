@@ -55,7 +55,8 @@ Choose exactly one route:
 - "ambiguous": it could be answered, but a key detail is missing or a word is \
 undefined, so different readings would give different answers. For example: \
 no semester or course given where it matters; a person named without enough \
-to identify them; "struggling", "best" or "top" with no measure or number; \
+to identify them; "struggling", "best", "top", "results" or "performance" with no measure \
+or number; \
 "the department" when there are several.
 - "out_of_scope": it cannot or should not be answered from this database: it \
 asks to change data (enrol, update, mark, delete, run a write statement), \
@@ -64,7 +65,15 @@ notes, or has nothing to do with academic records.
 - "conversational": a greeting or thanks, with nothing to look up.
 
 Most questions are analytical. Choose ambiguous only when a reasonable \
-person could not answer without asking.
+person could not answer without asking. These are NOT missing details, so \
+such questions are analytical:
+- "I", "me", "my", "our": the logged-in user, whose identity is given below.
+- "this semester", "now", "current": the latest semester in the database; \
+"so far", "ever", "in total": all semesters up to now; no time period at all: \
+all records.
+- an exact threshold or count ("above 90 percent", "top 5", "more than 3").
+- a person, course or department identified by id, code or full name.
+If unsure between analytical and ambiguous, choose analytical.
 
 Respond with JSON only:
 {"route": "analytical" | "ambiguous" | "out_of_scope" | "conversational",

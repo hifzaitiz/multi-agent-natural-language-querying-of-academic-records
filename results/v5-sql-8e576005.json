@@ -1,0 +1,483 @@
+{
+ "experiment": "v5-sql-8e576005",
+ "version": "v5",
+ "group": "sql",
+ "model": "groq/openai/gpt-oss-120b",
+ "runs": [
+  {
+   "id": "A19",
+   "category": "aggregation",
+   "question": "Which department has the highest average grade points?",
+   "output": {
+    "action": "answer",
+    "answer": "name | avg_grade_points\nData Science | 2.9",
+    "attempts": 1,
+    "examples": [
+     "X34",
+     "X20",
+     "X30"
+    ],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": "SELECT d.name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON e.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN departments d ON c.dept_id = d.dept_id\nJOIN students st ON e.student_id = st.student_id\nWHERE e.deleted_at IS NULL\n  AND st.deleted_at IS NULL\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+    "tables": [
+     "assessment_marks",
+     "assessments",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT d.name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON e.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN departments d ON c.dept_id = d.dept_id\nJOIN students st ON e.student_id = st.student_id\nWHERE e.deleted_at IS NULL\n  AND st.deleted_at IS NULL\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 15.276043,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "A24",
+   "category": "aggregation",
+   "question": "What was the average SGPA in the Summer term?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database schema provided does not include any table containing SGPA information.",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 8.744401,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "A26",
+   "category": "aggregation",
+   "question": "How many credit hours have our students earned in total?",
+   "output": {
+    "action": "clarify",
+    "answer": "Do you want to count credit hours only for courses where students received a passing final grade, or include all enrolled courses regardless of grade?",
+    "attempts": 0,
+    "route": "ambiguous",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "trace": []
+   },
+   "error": null,
+   "latency": 1.635903,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "J10",
+   "category": "multi_table_join",
+   "question": "How many credit hours have I earned so far?",
+   "output": {
+    "action": "answer",
+    "answer": "The query failed: Database error: column c.course_id does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+    "attempts": 4,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "student",
+     "student_id": 43,
+     "teacher_id": null
+    },
+    "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS earned_credit_hours\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON c.course_id = s.course_id\nLEFT JOIN rec_hist rh ON e.enrolment_id = rh.enrolment_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND rh.enrolment_id IS NULL;",
+    "tables": [
+     "enrolments",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "error": "Database error: column s.course_id does not exist.",
+      "feedback": "The database rejected it: Database error: column s.course_id does not exist.",
+      "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS earned_credit_hours\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON s.course_id = c.course_id\nLEFT JOIN rec_hist rh ON e.enrolment_id = rh.enrolment_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND rh.enrolment_id IS NULL;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "database",
+      "error": "Database error: column c.course_id does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+      "feedback": "The database rejected it: Database error: column c.course_id does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+      "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS earned_credit_hours\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON c.course_id = s.courseid\nLEFT JOIN rec_hist rh ON e.enrolment_id = rh.enrolment_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND rh.enrolment_id IS NULL;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 3,
+      "critic": "database",
+      "error": "Database error: column s.course_code does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+      "feedback": "The database rejected it: Database error: column s.course_code does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+      "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS earned_credit_hours\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON c.course_code = s.course_code\nLEFT JOIN rec_hist rh ON e.enrolment_id = rh.enrolment_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND rh.enrolment_id IS NULL;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 4,
+      "critic": "database",
+      "error": "Database error: column c.course_id does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+      "feedback": "The database rejected it: Database error: column c.course_id does not exist. Hint: Perhaps you meant to reference the column \"c.course_code\".",
+      "sql": "SELECT COALESCE(SUM(c.credit_hours), 0) AS earned_credit_hours\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON c.course_id = s.course_id\nLEFT JOIN rec_hist rh ON e.enrolment_id = rh.enrolment_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND rh.enrolment_id IS NULL;",
+      "verdict": "revise"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 101.833858,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J23",
+   "category": "multi_table_join",
+   "question": "What is the average CGPA on each degree programme?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database schema does not contain tables with degree programmes or CGPA data, so the query cannot be answered.",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 8.246187,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "J26",
+   "category": "multi_table_join",
+   "question": "Which students are taking courses from outside their own department?",
+   "output": {
+    "action": "clarify",
+    "answer": "Could you provide the names and relevant columns of the tables that store students, courses, departments, and enrollments?",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 8.263313,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "L06",
+   "category": "simple_lookup",
+   "question": "Which courses am I taking this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "The query failed: Database error: column s.course_id_fk does not exist.",
+    "attempts": 4,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "student",
+     "student_id": 43,
+     "teacher_id": null
+    },
+    "sql": "SELECT c.course_id,\n       c.code,\n       c.title,\n       s.section_id\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON s.course_id_fk = c.course_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (SELECT 1 FROM rec_hist rh WHERE rh.enrolment_id = e.enrolment_id)\n  AND s.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+    "tables": [
+     "enrolments",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "error": "Database error: column s.course_id does not exist.",
+      "feedback": "The database rejected it: Database error: column s.course_id does not exist.",
+      "sql": "SELECT c.course_id,\n       c.code,\n       c.title,\n       s.section_id\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON s.course_id = c.course_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (SELECT 1 FROM rec_hist rh WHERE rh.enrolment_id = e.enrolment_id)\n  AND s.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "database",
+      "error": "Database error: column s.course_id_fk does not exist.",
+      "feedback": "The database rejected it: Database error: column s.course_id_fk does not exist.",
+      "sql": "SELECT c.course_id,\n       c.code,\n       c.title,\n       s.section_id\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON s.course_id_fk = c.course_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (SELECT 1 FROM rec_hist rh WHERE rh.enrolment_id = e.enrolment_id)\n  AND s.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 3,
+      "critic": "database",
+      "error": "Database error: column s.course_id does not exist.",
+      "feedback": "The database rejected it: Database error: column s.course_id does not exist.",
+      "sql": "SELECT c.course_id,\n       c.code,\n       c.title,\n       s.section_id\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON s.course_id = c.course_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (SELECT 1 FROM rec_hist rh WHERE rh.enrolment_id = e.enrolment_id)\n  AND s.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 4,
+      "critic": "database",
+      "error": "Database error: column s.course_id_fk does not exist.",
+      "feedback": "The database rejected it: Database error: column s.course_id_fk does not exist.",
+      "sql": "SELECT c.course_id,\n       c.code,\n       c.title,\n       s.section_id\nFROM enrolments e\nJOIN sections s ON e.section_id = s.section_id\nJOIN courses c ON s.course_id_fk = c.course_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (SELECT 1 FROM rec_hist rh WHERE rh.enrolment_id = e.enrolment_id)\n  AND s.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+      "verdict": "revise"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 63.941208,
+   "original_scores": {
+    "read_only_sql": 1.0,
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null
+   }
+  },
+  {
+   "id": "L15",
+   "category": "simple_lookup",
+   "question": "How many teachers do we have?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database schema does not include a teachers table or related information.",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 47.850619,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "L24",
+   "category": "simple_lookup",
+   "question": "Which sections am I teaching this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "section_id | section_label | course_code\n75 | A | SE-203\n76 | B | SE-203\n83 | B | SE-301\n88 | A | SE-302",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "teacher",
+     "student_id": null,
+     "teacher_id": 3
+    },
+    "sql": "SELECT s.section_id,\n       s.section_label,\n       co.course_code\nFROM   section_teachers st\nJOIN   sections s ON st.section_id = s.section_id\nJOIN   course_offerings co ON s.offering_id = co.offering_id\nWHERE  st.teacher_id = 3\n  AND  co.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+    "tables": [
+     "course_offerings",
+     "section_teachers",
+     "sections",
+     "semesters"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 4,
+      "sql": "SELECT s.section_id,\n       s.section_label,\n       co.course_code\nFROM   section_teachers st\nJOIN   sections s ON st.section_id = s.section_id\nJOIN   course_offerings co ON s.offering_id = co.offering_id\nWHERE  st.teacher_id = 3\n  AND  co.semester_id = (SELECT MAX(semester_id) FROM semesters);",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 5.334983,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T11",
+   "category": "trap",
+   "question": "Which students have attendance above 90 percent?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database schema provided does not include any attendance data to determine student attendance percentages.",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 6.026127,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "T20",
+   "category": "trap",
+   "question": "Which semesters did student 43 take CS-301 in?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database schema provided does not include tables for students, courses, or enrollments needed to answer this query.",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 45.680819,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "T22",
+   "category": "trap",
+   "question": "How many students withdrew from a course and were later reinstated?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database schema provided does not include tables tracking course withdrawals or reinstatements, so the question cannot be answered.",
+    "attempts": 1,
+    "examples": [],
+    "route": "analytical",
+    "scope": {
+     "role": "admin",
+     "student_id": null,
+     "teacher_id": null
+    },
+    "sql": null,
+    "tables": [
+     "semesters"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 18.682485,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  }
+ ]
+}

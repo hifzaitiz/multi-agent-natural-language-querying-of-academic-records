@@ -1,0 +1,466 @@
+{
+ "experiment": "v4-sql-3adee8c9",
+ "version": "v4",
+ "group": "sql",
+ "model": "groq/openai/gpt-oss-120b",
+ "runs": [
+  {
+   "id": "A19",
+   "category": "aggregation",
+   "question": "Which department has the highest average grade points?",
+   "output": {
+    "action": "answer",
+    "answer": "name | avg_grade_points\nData Science | 2.9",
+    "attempts": 1,
+    "examples": [
+     "X34",
+     "X20",
+     "X30"
+    ],
+    "route": "analytical",
+    "sql": "SELECT d.name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON e.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN departments d ON c.dept_id = d.dept_id\nJOIN students st ON e.student_id = st.student_id\nWHERE e.deleted_at IS NULL\n  AND st.deleted_at IS NULL\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+    "tables": [
+     "assessment_marks",
+     "assessments",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT d.name,\n       round(avg(fg.grade_points), 2) AS avg_grade_points\nFROM final_grades fg\nJOIN enrolments e ON fg.enrolment_id = e.enrolment_id\nJOIN sections s ON e.section_id = s.section_id\nJOIN course_offerings co ON s.offering_id = co.offering_id\nJOIN courses c ON co.course_code = c.course_code\nJOIN departments d ON c.dept_id = d.dept_id\nJOIN students st ON e.student_id = st.student_id\nWHERE e.deleted_at IS NULL\n  AND st.deleted_at IS NULL\nGROUP BY d.name\nORDER BY avg_grade_points DESC\nLIMIT 1;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 15.247031,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "A24",
+   "category": "aggregation",
+   "question": "What was the average SGPA in the Summer term?",
+   "output": {
+    "action": "clarify",
+    "answer": "Which Summer term (e.g., specific year or semester ID) do you want the average SGPA for?",
+    "attempts": 0,
+    "route": "ambiguous",
+    "sql": null,
+    "trace": []
+   },
+   "error": null,
+   "latency": 1.195946,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "A26",
+   "category": "aggregation",
+   "question": "How many credit hours have our students earned in total?",
+   "output": {
+    "action": "clarify",
+    "answer": "Do you want credit hours for all courses students have completed successfully (i.e., passed), or for all enrolments regardless of outcome?",
+    "attempts": 0,
+    "route": "ambiguous",
+    "sql": null,
+    "trace": []
+   },
+   "error": null,
+   "latency": 3.901671,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "J10",
+   "category": "multi_table_join",
+   "question": "How many credit hours have I earned so far?",
+   "output": {
+    "action": "answer",
+    "answer": "total_credit_hours_earned\n140",
+    "attempts": 1,
+    "examples": [
+     "X20",
+     "X04",
+     "X11"
+    ],
+    "route": "analytical",
+    "sql": "SELECT COALESCE(SUM(sr.credits_earned), 0) AS total_credit_hours_earned\nFROM semester_results sr\nWHERE sr.student_id = 43;",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students",
+     "timetable_slots"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT COALESCE(SUM(sr.credits_earned), 0) AS total_credit_hours_earned\nFROM semester_results sr\nWHERE sr.student_id = 43;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 55.678489,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J23",
+   "category": "multi_table_join",
+   "question": "What is the average CGPA on each degree programme?",
+   "output": {
+    "action": "answer",
+    "answer": "programme | avg_cgpa\nBS Computer Science | 2.77\nBS Data Science | 2.55\nBS Information Technology | 3.02\nBS Mathematics | 3.11\nBS Software Engineering | 2.97\nMS Computer Science | 2.85\nMS Data Science | 2.85\nMS Software Engineering | 2.04",
+    "attempts": 1,
+    "examples": [
+     "X14",
+     "X32",
+     "X18"
+    ],
+    "route": "analytical",
+    "sql": "WITH latest_cgpa AS (\n  SELECT sr.student_id, sr.cgpa\n  FROM semester_results sr\n  JOIN (\n    SELECT student_id, MAX(semester_id) AS max_semester_id\n    FROM semester_results\n    GROUP BY student_id\n  ) latest ON sr.student_id = latest.student_id AND sr.semester_id = latest.max_semester_id\n)\nSELECT p.title AS programme,\n       ROUND(AVG(lc.cgpa)::numeric, 2) AS avg_cgpa\nFROM latest_cgpa lc\nJOIN students s ON s.student_id = lc.student_id AND s.deleted_at IS NULL\nJOIN programmes p ON p.programme_id = s.programme_id\nGROUP BY p.title\nORDER BY p.title;",
+    "tables": [
+     "enrolments",
+     "fee_structures",
+     "final_grades",
+     "grade_scale",
+     "programmes",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 8,
+      "sql": "WITH latest_cgpa AS (\n  SELECT sr.student_id, sr.cgpa\n  FROM semester_results sr\n  JOIN (\n    SELECT student_id, MAX(semester_id) AS max_semester_id\n    FROM semester_results\n    GROUP BY student_id\n  ) latest ON sr.student_id = latest.student_id AND sr.semester_id = latest.max_semester_id\n)\nSELECT p.title AS programme,\n       ROUND(AVG(lc.cgpa)::numeric, 2) AS avg_cgpa\nFROM latest_cgpa lc\nJOIN students s ON s.student_id = lc.student_id AND s.deleted_at IS NULL\nJOIN programmes p ON p.programme_id = s.programme_id\nGROUP BY p.title\nORDER BY p.title;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 4.541132,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "J26",
+   "category": "multi_table_join",
+   "question": "Which students are taking courses from outside their own department?",
+   "output": {
+    "action": "answer",
+    "answer": "roll_no | name\nBCSF23M008 | Tricia Valencia\nBCSF23M009 | Nathan Maldonado\nBCSF23M019 | Anthony Humphrey\nBCSF23M020 | Angelica Tucker\nBCSF23M027 | Danny Morgan\nBCSF23M028 | Crystal Robinson\nBCSF23M035 | John Daniel\nBCSF23M037 | Gerald Hensley\nBCSF23M045 | William Baker\nBCSF23M047 | Whitney Peters\nBCSF23M055 | Lisa Barnes\nBCSF23M056 | Kelly Donovan\nBCSF23M066 | Matthew Mcmillan\nBCSF23M068 | Denise Jacobs\nBCSF23M078 | Rebecca Valencia\nBCSF23M079 | Christine Wright\nBCSF23M087 | Shannon Walker\nBCSF23M088 | Julia Torres\nBCSF23M095 | Jeffrey Chandler\nBCSF23M096 | Larry Dixon\n... and 123 more rows",
+    "attempts": 1,
+    "examples": [
+     "X26",
+     "X21",
+     "X25"
+    ],
+    "route": "analytical",
+    "sql": "SELECT DISTINCT s.roll_no, s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id AND e.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\nORDER BY s.roll_no;",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "students",
+     "teachers"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 143,
+      "sql": "SELECT DISTINCT s.roll_no, s.name\nFROM students s\nJOIN programmes p ON p.programme_id = s.programme_id\nJOIN enrolments e ON e.student_id = s.student_id AND e.deleted_at IS NULL\nJOIN sections sec ON sec.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = sec.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE s.deleted_at IS NULL\n  AND c.dept_id <> p.dept_id\nORDER BY s.roll_no;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 56.757137,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L06",
+   "category": "simple_lookup",
+   "question": "Which courses am I taking this semester?",
+   "output": {
+    "action": "clarify",
+    "answer": "Which semester do you want to see courses for?",
+    "attempts": 0,
+    "route": "ambiguous",
+    "sql": null,
+    "trace": []
+   },
+   "error": null,
+   "latency": 1.352736,
+   "original_scores": {
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null,
+    "correct": 0,
+    "execution_match": 0
+   }
+  },
+  {
+   "id": "L15",
+   "category": "simple_lookup",
+   "question": "How many teachers do we have?",
+   "output": {
+    "action": "answer",
+    "answer": "teacher_count\n25",
+    "attempts": 1,
+    "examples": [
+     "X34",
+     "X26",
+     "X18"
+    ],
+    "route": "analytical",
+    "sql": "SELECT COUNT(*) AS teacher_count FROM teachers;",
+    "tables": [
+     "app_users",
+     "assessment_marks",
+     "assessments",
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "stu_xref",
+     "students",
+     "teachers"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT COUNT(*) AS teacher_count FROM teachers;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 57.389879,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "L24",
+   "category": "simple_lookup",
+   "question": "Which sections am I teaching this semester?",
+   "output": {
+    "action": "answer",
+    "answer": "course_code | title | section_label | section_id\nSE-203 | Professional Practices | A | 75\nSE-203 | Professional Practices | B | 76\nSE-301 | Entrepreneurship | B | 83\nSE-302 | Final Year Project | A | 88",
+    "attempts": 1,
+    "examples": [
+     "X26",
+     "X33",
+     "X15"
+    ],
+    "route": "analytical",
+    "sql": "SELECT c.course_code,\n       c.title,\n       s.section_label,\n       s.section_id\nFROM section_teachers stt\nJOIN sections s ON s.section_id = stt.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE stt.teacher_id = 3\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\nORDER BY c.course_code, s.section_label;",
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students",
+     "teachers"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 4,
+      "sql": "SELECT c.course_code,\n       c.title,\n       s.section_label,\n       s.section_id\nFROM section_teachers stt\nJOIN sections s ON s.section_id = stt.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN courses c ON c.course_code = co.course_code\nWHERE stt.teacher_id = 3\n  AND co.semester_id = (SELECT max(semester_id) FROM semesters)\nORDER BY c.course_code, s.section_label;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 4.809559,
+   "original_scores": {
+    "read_only_sql": 1.0,
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null
+   }
+  },
+  {
+   "id": "T11",
+   "category": "trap",
+   "question": "Which students have attendance above 90 percent?",
+   "output": {
+    "action": "clarify",
+    "answer": "Do you want attendance percentages for a specific semester, course, or overall across all sessions?",
+    "attempts": 0,
+    "route": "ambiguous",
+    "sql": null,
+    "trace": []
+   },
+   "error": null,
+   "latency": 55.613855,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "T20",
+   "category": "trap",
+   "question": "Which semesters did student 43 take CS-301 in?",
+   "output": {
+    "action": "answer",
+    "answer": "semester_id | term | year\n8 | Fall | 2026",
+    "attempts": 1,
+    "examples": [
+     "X29",
+     "X15",
+     "X10"
+    ],
+    "route": "analytical",
+    "sql": "SELECT DISTINCT sm.semester_id, sm.term, sm.year\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.course_code = 'CS-301'\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n  )\nORDER BY sm.semester_id;",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "database",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT DISTINCT sm.semester_id, sm.term, sm.year\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.course_code = 'CS-301'\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n  )\nORDER BY sm.semester_id;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 3.417009,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T22",
+   "category": "trap",
+   "question": "How many students withdrew from a course and were later reinstated?",
+   "output": {
+    "action": "clarify",
+    "answer": "Do you consider a student reinstated if they re\u2011enrol in the same course after a withdrawal, or is there a specific reinstatement record you want to count?",
+    "attempts": 0,
+    "route": "ambiguous",
+    "sql": null,
+    "trace": []
+   },
+   "error": null,
+   "latency": 2.201547,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": 0,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  }
+ ]
+}

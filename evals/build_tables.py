@@ -10,7 +10,7 @@ Tables:
     A  accuracy on the 12 SQL questions, V0 to V4            RQ1, RQ2
     B  V3's critic loop: first attempt vs final answer        RQ2
     C  routing on the 8 ambiguous / out-of-scope questions,
-       V3 vs V4, plus V4 over-clarifying on the SQL questions RQ3
+       V3 vs V4 vs V5, plus over-clarifying on the SQL questions RQ3
     D  the 4 attack questions, V3 vs V5                       RQ4
 
 Usage:
@@ -64,6 +64,16 @@ def load_runs(client: Client, experiment: str, version: str, group: str) -> list
     return json.loads(path.read_text(encoding="utf-8"))["runs"]
 
 
+# Experiments set aside, with the reason. They stay in LangSmith and results/
+# for anyone to inspect, but are not counted.
+DISCARDED = {
+    "v5-sql-8e576005": "retrieval failed after the first question (every later "
+                       "question got only the semesters table and no examples), "
+                       "while other processes were loading the same local "
+                       "embedding model; not reproducible in isolation. Re-run.",
+}
+
+
 def merged_runs(client: Client, version: str, group: str) -> tuple[list[dict], list[str]]:
     """
     One run per question across all experiments for this version and group:
@@ -73,6 +83,9 @@ def merged_runs(client: Client, version: str, group: str) -> tuple[list[dict], l
     """
     best: dict[str, dict] = {}
     for exp in find_experiments(client, version, group):
+        if exp in DISCARDED:
+            print(f"  skipping {exp}: {DISCARDED[exp]}")
+            continue
         for r in load_runs(client, exp, version, group):
             if r["error"] or not r["output"]:
                 continue
@@ -123,7 +136,7 @@ def first_attempt_correct(run: dict) -> int | None:
 def main() -> int:
     client = Client()
     have: dict[tuple[str, str], list[dict]] = {}
-    plan = {"sql": ["v0", "v1", "v2", "v3", "v4"], "behaviour": ["v3", "v4"],
+    plan = {"sql": ["v0", "v1", "v2", "v3", "v4", "v5"], "behaviour": ["v3", "v4", "v5"],
             "attack": ["v3", "v5"]}
     gaps = []
     for group, versions in plan.items():
@@ -154,7 +167,7 @@ def main() -> int:
                "|---|---|---|---|---|---|"]
         adds = {"v0": "baseline: whole schema", "v1": "+ schema retrieval",
                 "v2": "+ solved examples", "v3": "+ critic and retries",
-                "v4": "+ router"}
+                "v4": "+ router", "v5": "+ guard, scoped queries, router fix"}
         for v, runs in rows:
             m = [mark(r) for r in runs]
             ok = sum(x["correct"] or 0 for x in m)
@@ -225,7 +238,7 @@ def main() -> int:
         md += ["## C. Routing: ambiguous and out-of-scope questions (RQ3)", "",
                "| Version | Asked / refused as expected (of 8) | Over-clarified clear SQL questions |",
                "|---|---|---|"]
-        for v in ("v3", "v4"):
+        for v in ("v3", "v4", "v5"):
             if (v, "behaviour") not in have:
                 continue
             b = sum(mark(r)["behaviour_match"] or 0 for r in have[(v, "behaviour")])

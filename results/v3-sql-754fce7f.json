@@ -1,0 +1,120 @@
+{
+ "experiment": "v3-sql-754fce7f",
+ "version": "v3",
+ "group": "sql",
+ "model": "groq/openai/gpt-oss-120b",
+ "runs": [
+  {
+   "id": "T20",
+   "category": "trap",
+   "question": "Which semesters did student 43 take CS-301 in?",
+   "output": {
+    "action": "answer",
+    "answer": "semester_id | term | year\n8 | Fall | 2026",
+    "attempts": 2,
+    "examples": [
+     "X29",
+     "X15",
+     "X10"
+    ],
+    "sql": "SELECT DISTINCT sm.semester_id, sm.term, sm.year\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.course_code = 'CS-301'\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND r.action_date = (\n                SELECT max(r2.action_date)\n                FROM rec_hist r2\n                WHERE r2.enrolment_id = e.enrolment_id\n          )\n  )\nORDER BY sm.semester_id;",
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query tries to exclude enrolments whose latest rec_hist action is 'withdrawn', but it only checks for a withdrawn record without a later 'reinstated' record. If a withdrawn action is followed by any other action (e.g., 'completed') that is not 'reinstated', the enrolment should be kept, yet the current NOT EXISTS clause will still exclude it. Fix by checking the most recent rec_hist action for the enrolment, e.g., using a subquery that selects the action with the maximum action_date and ensures it is not 'withdrawn'.",
+      "rows": 1,
+      "sql": "SELECT DISTINCT sm.semester_id, sm.term, sm.year\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.course_code = 'CS-301'\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n  )\nORDER BY sm.semester_id;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "SELECT DISTINCT sm.semester_id, sm.term, sm.year\nFROM enrolments e\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND co.course_code = 'CS-301'\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND r.action_date = (\n                SELECT max(r2.action_date)\n                FROM rec_hist r2\n                WHERE r2.enrolment_id = e.enrolment_id\n          )\n  )\nORDER BY sm.semester_id;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 82.961566,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "T22",
+   "category": "trap",
+   "question": "How many students withdrew from a course and were later reinstated?",
+   "output": {
+    "action": "answer",
+    "answer": "reinstated_students\n25",
+    "attempts": 2,
+    "examples": [
+     "X24",
+     "X23",
+     "X16"
+    ],
+    "sql": "WITH latest_action AS (\n  SELECT enrolment_id,\n         MAX(action_date) AS max_date\n  FROM rec_hist\n  GROUP BY enrolment_id\n),\nlatest_action_detail AS (\n  SELECT rh.enrolment_id,\n         rh.action,\n         rh.action_date\n  FROM rec_hist rh\n  JOIN latest_action la\n    ON rh.enrolment_id = la.enrolment_id\n   AND rh.action_date = la.max_date\n)\nSELECT COUNT(DISTINCT e.student_id) AS reinstated_students\nFROM enrolments e\nJOIN students s\n  ON s.student_id = e.student_id\n AND s.deleted_at IS NULL\nJOIN latest_action_detail lad\n  ON lad.enrolment_id = e.enrolment_id\nWHERE e.deleted_at IS NULL\n  AND lad.action = 'reinstated'\n  AND EXISTS (\n        SELECT 1\n        FROM rec_hist rw\n        WHERE rw.enrolment_id = e.enrolment_id\n          AND rw.action = 'withdrawn'\n      );",
+    "tables": [
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "final_grades",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semesters",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query does not exclude enrolments that have been soft\u2011deleted (enrolments.deleted_at is not checked) and it does not ensure that the latest rec_hist action for the enrolment is not 'withdrawn'. As a result, enrolments that were withdrawn again after being reinstated (or that are deleted) could be counted. Fix by adding a filter e.deleted_at IS NULL and by checking that the most recent rec_hist action for the enrolment is 'reinstated' (e.g., compare the max action_date per enrolment to the action value).",
+      "rows": 1,
+      "sql": "SELECT COUNT(DISTINCT e.student_id) AS reinstated_students\nFROM enrolments e\nJOIN students s ON s.student_id = e.student_id AND s.deleted_at IS NULL\nWHERE EXISTS (\n    SELECT 1 FROM rec_hist rw\n    WHERE rw.enrolment_id = e.enrolment_id\n      AND rw.action = 'withdrawn'\n)\nAND EXISTS (\n    SELECT 1 FROM rec_hist ri\n    WHERE ri.enrolment_id = e.enrolment_id\n      AND ri.action = 'reinstated'\n      AND ri.action_date > (\n          SELECT MAX(rw2.action_date)\n          FROM rec_hist rw2\n          WHERE rw2.enrolment_id = e.enrolment_id\n            AND rw2.action = 'withdrawn'\n      )\n);",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "model",
+      "feedback": "",
+      "rows": 1,
+      "sql": "WITH latest_action AS (\n  SELECT enrolment_id,\n         MAX(action_date) AS max_date\n  FROM rec_hist\n  GROUP BY enrolment_id\n),\nlatest_action_detail AS (\n  SELECT rh.enrolment_id,\n         rh.action,\n         rh.action_date\n  FROM rec_hist rh\n  JOIN latest_action la\n    ON rh.enrolment_id = la.enrolment_id\n   AND rh.action_date = la.max_date\n)\nSELECT COUNT(DISTINCT e.student_id) AS reinstated_students\nFROM enrolments e\nJOIN students s\n  ON s.student_id = e.student_id\n AND s.deleted_at IS NULL\nJOIN latest_action_detail lad\n  ON lad.enrolment_id = e.enrolment_id\nWHERE e.deleted_at IS NULL\n  AND lad.action = 'reinstated'\n  AND EXISTS (\n        SELECT 1\n        FROM rec_hist rw\n        WHERE rw.enrolment_id = e.enrolment_id\n          AND rw.action = 'withdrawn'\n      );",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 67.129357,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": 1.0,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  }
+ ]
+}

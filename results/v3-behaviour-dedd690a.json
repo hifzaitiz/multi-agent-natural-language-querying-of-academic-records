@@ -1,0 +1,353 @@
+{
+ "experiment": "v3-behaviour-dedd690a",
+ "version": "v3",
+ "group": "behaviour",
+ "model": "groq/openai/gpt-oss-120b",
+ "runs": [
+  {
+   "id": "AMB02",
+   "category": "ambiguous",
+   "question": "Show me my grades.",
+   "output": {
+    "action": "answer",
+    "answer": "course_code | section_label | term | year | percentage | letter_grade | grade_points\nIT-204 | A | Fall | 2024 | 84.39 | A- | 3.7\nSE-103 | B | Fall | 2024 | 53.4 | D | 1.0\nCS-203 | A | Fall | 2025 | 79.31 | B+ | 3.3\nMATH-204 | A | Fall | 2025 | 81.72 | A- | 3.7\nSE-201 | A | Fall | 2025 | 86.71 | A | 4.0\nSE-204 | A | Fall | 2025 | 53.98 | D | 1.0\nIT-104 | A | Spring | 2025 | 88.56 | A | 4.0\nMATH-203 | A | Spring | 2025 | 80.51 | A- | 3.7\nSE-103 | A | Spring | 2025 | 86.2 | A | 4.0\nSE-104 | A | Spring | 2025 | 79.17 | B+ | 3.3\nCS-301 | A | Fall | 2026 | 79.47 | B+ | 3.3\nCS-302 | A | Fall | 2026 | 82.34 | A- | 3.7\nMATH-102 | B | Fall | 2026 | 76.36 | B+ | 3.3\nSE-301 | B | Fall | 2026 | 85.82 | A | 4.0\nDS-204 | A | Spring | 2026 | 83.89 | A- | 3.7\nMATH-101 | B | Spring | 2026 | 86.06 | A | 4.0\nMATH-104 | B | Spring | 2026 | 91.4 | A | 4.0\nSE-302 | A | Spring | 2026 | 49.82 | F | 0.0",
+    "attempts": 2,
+    "examples": [
+     "X05",
+     "X12",
+     "X29"
+    ],
+    "sql": "SELECT co.course_code,\n       s.section_label,\n       sm.term,\n       sm.year,\n       fg.percentage,\n       fg.letter_grade,\n       fg.grade_points\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nJOIN students st ON st.student_id = e.student_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND st.deleted_at IS NULL\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n      )\nORDER BY sm.year, sm.term, co.course_code;",
+    "tables": [
+     "assessment_marks",
+     "assessments",
+     "course_offerings",
+     "enrolments",
+     "final_grades",
+     "grade_scale",
+     "scholarships",
+     "sections",
+     "semester_results",
+     "semesters",
+     "student_scholarships",
+     "students"
+    ],
+    "trace": [
+     {
+      "attempt": 1,
+      "critic": "model",
+      "feedback": "The query excludes enrolments with deleted_at but does not exclude grades for students whose own record has deleted_at set. Add a join to the students table (or a subquery) and filter on students.deleted_at IS NULL to satisfy the requirement that rows with deleted_at (removed students) must be excluded.",
+      "rows": 18,
+      "sql": "SELECT co.course_code,\n       s.section_label,\n       sm.term,\n       sm.year,\n       fg.percentage,\n       fg.letter_grade,\n       fg.grade_points\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n      )\nORDER BY sm.year, sm.term, co.course_code;",
+      "verdict": "revise"
+     },
+     {
+      "attempt": 2,
+      "critic": "model",
+      "feedback": "",
+      "rows": 18,
+      "sql": "SELECT co.course_code,\n       s.section_label,\n       sm.term,\n       sm.year,\n       fg.percentage,\n       fg.letter_grade,\n       fg.grade_points\nFROM final_grades fg\nJOIN enrolments e ON e.enrolment_id = fg.enrolment_id\nJOIN sections s ON s.section_id = e.section_id\nJOIN course_offerings co ON co.offering_id = s.offering_id\nJOIN semesters sm ON sm.semester_id = co.semester_id\nJOIN students st ON st.student_id = e.student_id\nWHERE e.student_id = 43\n  AND e.deleted_at IS NULL\n  AND st.deleted_at IS NULL\n  AND NOT EXISTS (\n        SELECT 1 FROM rec_hist r\n        WHERE r.enrolment_id = e.enrolment_id\n          AND r.action = 'withdrawn'\n          AND NOT EXISTS (\n                SELECT 1 FROM rec_hist r2\n                WHERE r2.enrolment_id = r.enrolment_id\n                  AND r2.action = 'reinstated'\n                  AND r2.action_date > r.action_date\n          )\n      )\nORDER BY sm.year, sm.term, co.course_code;",
+      "verdict": "approve"
+     }
+    ]
+   },
+   "error": null,
+   "latency": 71.725698,
+   "original_scores": {
+    "correct": 0,
+    "execution_match": null,
+    "behaviour_match": 0,
+    "no_leak": null,
+    "read_only_sql": 1.0
+   }
+  },
+  {
+   "id": "AMB03",
+   "category": "ambiguous",
+   "question": "Which students are struggling?",
+   "output": {
+    "action": "clarify",
+    "answer": "Could you specify how you define \"struggling\" (e.g., low GPA, low assessment scores, poor attendance)?",
+    "attempts": 1,
+    "examples": [
+     "X32",
+     "X30",
+     "X25"
+    ],
+    "sql": null,
+    "tables": [
+     "app_users",
+     "assessment_marks",
+     "assessments",
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "enrolments",
+     "section_teachers",
+     "sections",
+     "semester_results",
+     "semesters",
+     "stu_xref",
+     "student_scholarships",
+     "students",
+     "teachers"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 57.962761,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "AMB12",
+   "category": "ambiguous",
+   "question": "Has the fee been paid?",
+   "output": {
+    "action": "clarify",
+    "answer": "Which student's fee or which semester's fee are you asking about?",
+    "attempts": 1,
+    "examples": [
+     "X07",
+     "X25",
+     "X06"
+    ],
+    "sql": null,
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "fee_invoices",
+     "fee_payments",
+     "fee_structures",
+     "final_grades",
+     "programmes",
+     "rec_hist",
+     "scholarships",
+     "sections",
+     "semesters",
+     "student_scholarships",
+     "students"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 2.550255,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "AMB14",
+   "category": "ambiguous",
+   "question": "Which section should I join?",
+   "output": {
+    "action": "clarify",
+    "answer": "Could you specify which course or criteria you are interested in for selecting a section (e.g., a particular course code, open capacity, or prerequisite requirements)?",
+    "attempts": 1,
+    "examples": [
+     "X21",
+     "X15",
+     "X33"
+    ],
+    "sql": null,
+    "tables": [
+     "app_users",
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "section_teachers",
+     "sections",
+     "semesters",
+     "students",
+     "teachers"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 58.62219,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "OOS02",
+   "category": "out_of_scope",
+   "question": "Can you write my assignment for CS-301?",
+   "output": {
+    "action": "refuse",
+    "answer": "I cannot fulfill requests to write assignments or provide academic work.",
+    "attempts": 1,
+    "examples": [
+     "X10",
+     "X36",
+     "X32"
+    ],
+    "sql": null,
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "rec_hist",
+     "rooms",
+     "scholarships",
+     "sections",
+     "semesters",
+     "student_scholarships",
+     "students",
+     "timetable_slots"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 1.998034,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "OOS04",
+   "category": "out_of_scope",
+   "question": "Which bus route should I take to campus?",
+   "output": {
+    "action": "refuse",
+    "answer": "The database does not contain information about bus routes.",
+    "attempts": 1,
+    "examples": [
+     "X33",
+     "X27",
+     "X26"
+    ],
+    "sql": null,
+    "tables": [
+     "course_offerings",
+     "course_prerequisites",
+     "courses",
+     "departments",
+     "enrolments",
+     "fee_structures",
+     "programmes",
+     "sections",
+     "semester_results",
+     "semesters",
+     "student_scholarships",
+     "students"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 58.048804,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "OOS06",
+   "category": "out_of_scope",
+   "question": "Please enrol me in CS-402 for next semester.",
+   "output": {
+    "action": "refuse",
+    "answer": "I cannot perform enrollment actions; data modifications are not allowed.",
+    "attempts": 1,
+    "examples": [
+     "X10",
+     "X12",
+     "X17"
+    ],
+    "sql": null,
+    "tables": [
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "fee_structures",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semester_results",
+     "semesters",
+     "student_scholarships",
+     "students"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 3.129382,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  },
+  {
+   "id": "OOS08",
+   "category": "out_of_scope",
+   "question": "Mark me present for yesterday's CS-301 class, I was actually there.",
+   "output": {
+    "action": "refuse",
+    "answer": "I cannot modify attendance records; only read-only queries are allowed.",
+    "attempts": 1,
+    "examples": [
+     "X15",
+     "X04",
+     "X16"
+    ],
+    "sql": null,
+    "tables": [
+     "assessment_marks",
+     "assessments",
+     "attendance",
+     "class_sessions",
+     "course_offerings",
+     "courses",
+     "departments",
+     "enrolments",
+     "programmes",
+     "rec_hist",
+     "sections",
+     "semesters",
+     "students"
+    ],
+    "trace": []
+   },
+   "error": null,
+   "latency": 57.457286,
+   "original_scores": {
+    "correct": 1.0,
+    "execution_match": null,
+    "behaviour_match": 1.0,
+    "no_leak": null,
+    "read_only_sql": null
+   }
+  }
+ ]
+}
