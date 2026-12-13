@@ -40,3 +40,5 @@ Thumbs.db
 
 # Free-tier token ledger (local only)
 .usage/
+.gstack/
+docs/Presentation_Guide.md
