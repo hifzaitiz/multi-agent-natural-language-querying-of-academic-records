@@ -84,8 +84,29 @@ python evals/selftest_scorer.py        # scorer validation: 100% / 0%
 python evals/security_test.py          # access control, no model needed
 python evals/retrieval_benchmark.py    # schema retrieval, no model needed
 
-streamlit run demo/app.py              # interactive demo
+streamlit run demo/app.py              # interactive demo, http://localhost:8501
+python demo/test_ui.py                 # 19 browser checks of the demo, no model needed
 ```
+
+### Signing in to the demo
+
+The demo signs in against the `app_users` table. The schema has no password
+column, so every account uses the demo password **`demo123`**. A real
+deployment would use the university's single sign-on instead.
+
+| Username | Who | Can see |
+|---|---|---|
+| `student043` | Carol Tucker, student | her own courses, marks, attendance and fees |
+| `student028` | Crystal Robinson, student | her own records; she still owes fees |
+| `teacher003` | Angie Henderson, teacher | students in the sections she teaches |
+| `admin1` | Administrator | every record |
+
+There is no sign-up: accounts are issued by the university and linked to a
+student or teacher record. After sign-in the app passes only the user's id
+to the agents; in V5 the guard looks up the role and PostgreSQL row-level
+security filters every query, whatever the question says.
+
+`demo/test_ui.py` uses Playwright with the installed Google Chrome.
 
 Model calls go through [OmniRoute](https://github.com/cheaper-inference/OmniRoute)
 with Groq connected, using `groq/openai/gpt-oss-120b`. Every version must use

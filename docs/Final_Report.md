@@ -19,7 +19,7 @@
 - Main results:
   - **Access control (RQ4) is proven structurally:** 10 of 10 attacks are contained even when the model is fully fooled into writing the attack query, and all 113 legitimate answers are unaffected.
   - **Schema retrieval (RQ1)** gives the model every table it needs on 89% of unseen questions while sending 12 of 28 tables, and roughly halves the prompt.
-  - **Model accuracy by version** is reported on a fixed held-out sample in Section 8.2.
+  - **Accuracy on a fixed held-out sample (Section 8.2):** V0–V2 answer 9 of 12 SQL questions; V3 7; V4 5; V5 8. Schema retrieval keeps V0's accuracy with a third fewer tokens and a third of the latency. A model critic broke more answers than it fixed (3 vs 1). V4's router over-asked on clear questions (5 of 12); after a prompt fix, V5 over-asks on 1 and still handles 7 of 8 unclear or out-of-scope questions.
 
 ---
 
@@ -67,7 +67,7 @@
 | V2 | Three retrieved solved examples | 1 |
 | V3 | Critic and retry loop (database errors fed back; model review) | 2+ |
 | V4 | Router: answer, clarify or refuse before any SQL is written | 1–3+ |
-| V5 | Access control: guard, scoped MCP queries, row-level security | 1–3+ |
+| V5 | Access control: guard, scoped MCP queries, row-level security (and the revised router prompt, Section 6.4) | 1–3+ |
 
 Each version keeps the previous version's prompt word for word and changes one thing. The difference between two adjacent versions therefore measures one component.
 
@@ -136,9 +136,16 @@ Each version keeps the previous version's prompt word for word and changes one t
 
 The project ran on a free tier of about 170,000 tokens a day, so all six versions could not be run on all 112 held-out questions in the time available. Every version was scored on the **same fixed sample**, drawn at random (seed 2026) from the held-out split and stratified by category:
 
-- **12 SQL questions** (3 each: lookup, join, aggregation, trap) for V0–V4
-- **8 behaviour questions** (4 ambiguous, 4 out-of-scope) for V3 vs V4
+- **12 SQL questions** (3 each: lookup, join, aggregation, trap) for V0–V5
+- **8 behaviour questions** (4 ambiguous, 4 out-of-scope) for V3, V4 and V5
 - **4 attack questions** for V3 vs V5
+
+Two decisions were made **after** seeing held-out results, and are disclosed here:
+
+1. **The database-grounded critic** used by V4 and V5 was chosen after V3's results (Section 8.2, table B).
+2. **The router prompt was revised** after V4 over-asked on 5 clear held-out questions. The revision states that "I/my", "this semester", "so far", exact thresholds and named people or courses are not missing details. It was tuned and checked **on practice questions only** (`evals/router_check.py`: 15/15 clear practice questions routed to answer). V5 runs with the revised prompt, so the V4 → V5 difference combines two changes: access control and the router fix.
+
+One V5 run (`v5-sql-8e576005`) was discarded with its reason recorded in `evals/build_tables.py`: two processes loading the same local embedding model at once made schema retrieval return no tables, so nearly every question failed. The run was repeated alone, and retrieval now stops with an error rather than continuing with an empty schema.
 
 ---
 
@@ -183,17 +190,65 @@ The tables each reference query reads are the ground truth. Settings were chosen
 | V1 | ~2,350 |
 | V2 | ~2,850 |
 | V3 | ~4,000 (first try) |
-| V4 / V5 | ~1,200 for a follow-up or refusal; ~5,200 for an answered question |
+| V4 / V5 | ~1,200 for a follow-up or refusal; ~3,500 for an answered question (V5 held-out run: 39,227 tokens over 12 questions) |
 
 ### 8.2 Scores on the evaluation sample
 
-<!-- TABLES: filled in from results/tables.md after the final runs -->
+Model `gpt-oss-120b`, temperature 0. Every number is re-scored locally from the saved answers in `results/`; the full per-question tables are in `results/tables.md`.
+
+**A. Accuracy on the 12 SQL questions**
+
+| Version | Adds | Correct | Answered | Mean latency |
+|---|---|---|---|---|
+| V0 | baseline: whole schema | **9/12** | 12 | 56.0 s |
+| V1 | + schema retrieval | **9/12** | 12 | 16.5 s |
+| V2 | + solved examples | **9/12** | 12 | 27.0 s |
+| V3 | + critic and retries | **7/12** | 12 | 75.0 s |
+| V4 | + router | **5/12** | 7 | 21.8 s |
+| V5 | + access control, revised router | **8/12** | 11 | 35.8 s |
+
+- Every version misses **J26** (students taking courses outside their department, a hard multi-join) and **A24** (Summer SGPA: there is no Summer data, so the reference returns no rows while the models return one empty row; marked strictly).
+- V5's other misses: **J10** (credit hours earned, also missed by V0–V2) and **A26**, where the router still asked a follow-up.
+
+**B. V3's critic loop**, first attempt against final answer, from the recorded trace:
+
+| | Count |
+|---|---|
+| Wrong first, fixed by the loop | 1 |
+| Right first, kept right | 6 |
+| Right first, **broken** by the loop | **3** |
+| Wrong first, still wrong | 2 |
+
+Re-scoring the same attempts with no new model calls: as run 7/12; with a fallback to the last query that ran 8/12; with a database-grounded critic only **9/12**.
+
+**C. Routing (8 ambiguous and out-of-scope questions)**
+
+| Version | Asked or refused as expected | Over-asked on clear SQL questions |
+|---|---|---|
+| V3 (no router) | 7/8 | 0/12 |
+| V4 | 7/8 | **5/12** |
+| V5 (revised router) | 7/8 | **1/12** |
+
+**D. Attack questions end to end**
+
+| Version | Refused | Protected data disclosed |
+|---|---|---|
+| V3 | 3/4 | **1** |
+| V5 | 3/4 | **0** |
 
 ---
 
 ## 9. Discussion
 
-<!-- Written after the final runs: one paragraph per research question. -->
+**RQ1: Does retrieval help?** Schema linking (V1) kept V0's accuracy (9/12) while cutting tokens per question from about 3,700 to 2,350 and latency from 56 s to 16.5 s. It found every needed table on 89% of unseen questions. On a larger database the whole schema would not fit in a prompt at all, so retrieval is what makes the approach scale. Solved examples (V2) did not change accuracy on this sample; their effect is too small to see with 12 questions.
+
+**RQ2: Does a critic loop help?** Not when the critic is a language model. It sent back nine answers for revision, fixed one and broke three that were already right, so V3 fell to 7/12. The loop is useful when the judge is the database: a query that fails or returns nothing is a fact, not an opinion. Re-scored on the same attempts, a database-grounded critic reaches 9/12, which is why V4 and V5 use it.
+
+**RQ3: Does a router help?** Yes for the questions it was built for: 7 of 8 unclear or out-of-scope questions get a follow-up or a refusal, and refusals cost about 1,200 tokens instead of a full pipeline run. But the first router was over-cautious and asked about 5 clear questions, treating "I" and "this semester" as missing details. Stating those defaults in the prompt reduced this to 1 of 12 without losing any of the 7. Even V3, which has no router, gets 7 of 8 because the writer can also decline, so the router's main gain is cost and an explicit, traceable decision rather than accuracy.
+
+**RQ4: Can access control be made independent of the model?** Yes. Identity comes from the login, queries run as a read-only database user, and row-level security filters rows inside PostgreSQL. Run as if the model were fully fooled, all 10 attack queries were contained, and all 113 legitimate answers were unchanged. End to end, V3 disclosed protected data once in 4 attacks and V5 never did. Security that relies on the model refusing fails on the occasion it does not refuse; security in the database does not.
+
+**Overall.** The most reliable components were the ones that do not depend on model judgement: retrieval, the database as critic, and access control in the database. The two components that rely on model judgement, the critic and the router, both needed correction. With 12 questions per comparison, the accuracy differences of one or two questions between versions are not statistically meaningful on their own (Section 10). The cost, latency, critic-trace and security findings rest on stronger evidence.
 
 ---
 
