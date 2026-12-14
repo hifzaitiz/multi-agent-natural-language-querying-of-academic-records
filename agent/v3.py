@@ -64,7 +64,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from agent import llm, v0, v1, v2
+from agent import llm, memory, v0, v1, v2
 from agent.mcp_client import ToolError, call
 
 MAX_RETRIES = 3          # writes after the first: at most 4 queries per question
@@ -139,6 +139,7 @@ class State(TypedDict, total=False):
     fallback: bool
     last_ok_sql: str | None
     last_ok_result: dict | None
+    history: list[dict]
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +164,8 @@ async def prepare(s: State) -> State:
 async def write(s: State) -> State:
     user = v0.USER.format(role=s["role"], user_id=s["user_id"],
                           question=s["question"], identity=s["identity"])
+    if s.get("history"):          # conversation memory (agent/memory.py); V5 only
+        user = memory.format_history(s["history"]) + "\n\n" + user
     if s["attempt"] > 0:
         user += RETRY_NOTE.format(sql=s["sql"], feedback=s["feedback"])
     reply = await asyncio.to_thread(llm.complete, s["system"], user)

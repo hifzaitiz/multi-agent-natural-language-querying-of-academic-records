@@ -39,7 +39,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from agent import llm  # noqa: E402
+from agent import llm, memory  # noqa: E402
 
 DSN = os.environ.get("DATABASE_URL", "postgresql://academic:academic@localhost:5433/academic")
 DEMO_PASSWORD = "demo123"
@@ -261,7 +261,25 @@ def rows_to_frame(answer: str) -> pd.DataFrame | None:
 
 def ask(version: str, question: str, role: str, user_id: int) -> dict:
     module = importlib.import_module(f"agent.{version}")
+    if version == "v5":
+        # V5 keeps this user's conversation (agent/memory.py): follow-ups work,
+        # and the memory survives restarts. The other versions stay stateless.
+        return asyncio.run(module.answer(question, role, user_id, remember_chat=True))
     return asyncio.run(module.answer(question, role, user_id))
+
+
+def remembered(user_id: int) -> int:
+    try:
+        return len(asyncio.run(memory.recall(user_id)))
+    except Exception:
+        return 0
+
+
+def forget(user_id: int) -> None:
+    try:
+        asyncio.run(memory.forget(user_id))
+    except Exception:
+        pass
 
 
 # ----------------------------------------------------------------- rendering
@@ -425,9 +443,18 @@ def sidebar(user: dict) -> str:
           A question uses about 3,000 tokens.</div>
           <hr class="id-rule">""", unsafe_allow_html=True)
 
+        if VERSIONS[version_label] == "v5":
+            n = remembered(user["user_id"])
+            st.markdown(f"""
+              <div class="side-small"><b>Conversation memory is on.</b> It remembers your last
+              {memory.KEEP_TURNS} questions ({n} saved now), so you can ask a follow-up such as
+              "and the semester before?". It is kept per user and survives a restart.</div>
+              <hr class="id-rule">""", unsafe_allow_html=True)
+
         c1, c2 = st.columns(2)
         if c1.button("Clear chat"):
             st.session_state.history = []
+            forget(user["user_id"])
         if c2.button("Sign out"):
             for k in ("user", "history", "pending"):
                 st.session_state.pop(k, None)

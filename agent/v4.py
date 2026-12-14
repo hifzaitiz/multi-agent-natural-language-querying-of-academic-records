@@ -38,7 +38,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from agent import llm, v0, v3
+from agent import llm, memory, v0, v3
 from agent.mcp_client import call
 
 ROUTES = ("analytical", "ambiguous", "out_of_scope", "conversational")
@@ -113,6 +113,8 @@ async def route(s: State) -> State:
     system = ROUTER_SYSTEM.replace("{tables}", await table_list())
     user = v0.USER.format(role=s["role"], user_id=s["user_id"], question=s["question"],
                           identity=await v0.identity_text(s["role"], s["user_id"]))
+    if s.get("history"):          # conversation memory (agent/memory.py); V5 only
+        user = memory.format_history(s["history"]) + "\n\n" + user
     r, msg = parse_route(await asyncio.to_thread(llm.complete, system, user))
     return {"route": r, "route_message": msg}
 

@@ -42,3 +42,6 @@ Thumbs.db
 .usage/
 .gstack/
 docs/Presentation_Guide.md
+
+# Saved conversation memory (local only)
+.memory/

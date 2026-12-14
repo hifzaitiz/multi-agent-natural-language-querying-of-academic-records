@@ -31,7 +31,7 @@ import asyncio
 
 from langgraph.graph import END, START, StateGraph
 
-from agent import v3, v4
+from agent import memory, v3, v4
 from agent.mcp_client import ToolError, call
 
 
@@ -51,7 +51,18 @@ async def execute(s: State) -> State:
         return v3.executed(s, None, str(exc))
 
 
-def build():
+async def remember(s: State) -> State:
+    """Memory graph only: add this turn to the saved conversation."""
+    kept = (s.get("history") or [])[-(memory.KEEP_TURNS - 1):]
+    return {"history": kept + [memory.entry(s["question"], s["output"])]}
+
+
+def build(checkpointer=None):
+    """
+    The V5 graph. With no checkpointer this is the stateless graph that the
+    evaluation runs, unchanged. With one, every turn is saved under a thread id
+    (agent/memory.py) and the `remember` node adds it to the conversation.
+    """
     g = StateGraph(State)
     g.add_node("guard", guard)
     g.add_node("route", v4.route)
@@ -61,26 +72,41 @@ def build():
     g.add_node("execute", execute)
     g.add_node("critique", v3.critique)
     g.add_node("finish", v4.finish)
+    last = "remember" if checkpointer else END
+    if checkpointer:
+        g.add_node("remember", remember)
+        g.add_edge("remember", END)
     g.add_edge(START, "guard")
     g.add_edge("guard", "route")
     g.add_conditional_edges("route", v4.after_route,
                             {"prepare": "prepare", "short_circuit": "short_circuit"})
-    g.add_edge("short_circuit", END)
+    g.add_edge("short_circuit", last)
     g.add_edge("prepare", "write")
     g.add_conditional_edges("write", v3.after_write, {"execute": "execute", "finish": "finish"})
     g.add_edge("execute", "critique")
     g.add_conditional_edges("critique", v3.after_critique, {"write": "write", "finish": "finish"})
-    g.add_edge("finish", END)
-    return g.compile()
+    g.add_edge("finish", last)
+    return g.compile(checkpointer=checkpointer)
 
 
 graph = build()
 
 
-async def answer(question: str, role: str, user_id: int) -> dict:
-    state = await graph.ainvoke({"question": question, "role": role, "user_id": user_id,
-                                 "critic_mode": "database", "fallback": True},
-                                {"recursion_limit": 40})
+async def answer(question: str, role: str, user_id: int, remember_chat: bool = False) -> dict:
+    """
+    remember_chat=False (the default, and what the evaluation uses): the question
+    stands alone. True: the question joins this user's saved conversation, so
+    follow-ups work, and it survives restarts.
+    """
+    start = {"question": question, "role": role, "user_id": user_id,
+             "critic_mode": "database", "fallback": True}
+    cfg = {"recursion_limit": 40}
+    if not remember_chat:
+        state = await graph.ainvoke(start, cfg)
+    else:
+        async with memory.saver() as cp:
+            cfg["configurable"] = {"thread_id": memory.thread_for(user_id)}
+            state = await build(cp).ainvoke(start, cfg)
     return {**state["output"], "scope": state.get("scope")}
 
 
