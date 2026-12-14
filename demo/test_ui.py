@@ -90,7 +90,7 @@ def main() -> None:
             print("Sign-in screen")
             fresh(page)
             check("shows the title and the sign-in form",
-                  page.is_visible("text=Academic Records Assistant") and page.is_visible("[data-testid=stForm]"))
+                  page.is_visible("text=SQLina") and page.is_visible("[data-testid=stForm]"))
             accts = page.locator(".st-key-accounts button").count()
             check("lists the four demo accounts", accts == 4, f"found {accts}")
 

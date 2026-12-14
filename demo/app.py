@@ -373,7 +373,7 @@ def sign_in(username: str, password: str) -> None:
 def logo_svg(size: int) -> str:
     """The project mark: a chat bubble (the question) holding table rows (the records)."""
     return (f'<svg width="{size}" height="{size}" viewBox="0 0 64 64" role="img" '
-            'aria-label="Academic Records Assistant logo" style="display:block;">'
+            'aria-label="SQLina logo" style="display:block;">'
             '<rect width="64" height="64" rx="16" fill="#5eead4"/>'
             '<path d="M16 10H48a8 8 0 0 1 8 8V36a8 8 0 0 1-8 8H34L24 54V44H16a8 8 0 0 1-8-8V18a8 8 0 0 1 8-8Z" fill="#0f1b2d"/>'
             '<rect x="17" y="19" width="30" height="4" rx="2" fill="#5eead4"/>'
@@ -386,8 +386,8 @@ def login_screen() -> None:
     with left:
         st.markdown(f"""
           {logo_svg(72)}
-          <div class="brand">Academic Records Assistant</div>
-          <div class="lede">Ask about courses, marks, attendance and fees in plain English.
+          <div class="brand">SQLina</div>
+          <div class="lede">Your academic records assistant. Ask about courses, marks, attendance and fees in plain English.
           You only ever see the records your account is allowed to see.</div>
           <div class="roles">
             <div class="role-row"><b>Student</b><span>Their own courses, marks, attendance, results and fees</span></div>
@@ -520,7 +520,7 @@ ICON = str(_ICON_FILE) if _ICON_FILE.exists() else ":material/school:"
 
 
 def main() -> None:
-    st.set_page_config(page_title="Academic Records Assistant", page_icon=ICON,
+    st.set_page_config(page_title="SQLina: Academic Records Assistant", page_icon=ICON,
                        layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
     if "user" not in st.session_state:
