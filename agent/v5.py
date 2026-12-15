@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
 
 from agent import memory, v3, v4
 from agent.mcp_client import ToolError, call
@@ -51,17 +52,47 @@ async def execute(s: State) -> State:
         return v3.executed(s, None, str(exc))
 
 
-async def remember(s: State) -> State:
-    """Memory graph only: add this turn to the saved conversation."""
-    kept = (s.get("history") or [])[-(memory.KEEP_TURNS - 1):]
+async def recall(s: State, runtime: Runtime) -> State:
+    """
+    Memory graph only. Load this user's long-term notes (Lab 8's store). A
+    "Remember: ..." question is saved as a note and answered here, with no
+    model call.
+    """
+    st = runtime.store
+    text = memory.explicit_note(s["question"])
+    if text:
+        await memory.put_note(st, s["user_id"], text)
+        return {"notes": await memory.get_notes(st, s["user_id"]),
+                "output": {"action": "answer", "sql": None, "route": "note",
+                           "answer": f"Noted. I will remember this in future chats: {text}",
+                           "attempts": 0, "trace": []}}
+    return {"notes": await memory.get_notes(st, s["user_id"])}
+
+
+def after_recall(s: State) -> str:
+    return "remember" if s.get("output") else "route"
+
+
+async def remember(s: State, runtime: Runtime) -> State:
+    """
+    Memory graph only: add this turn to the saved conversation, and, if this
+    question answered SQLina's last clarifying question, keep what the user
+    meant as a long-term note.
+    """
+    history = s.get("history") or []
+    note = memory.clarification_note(history, s["question"], s["output"])
+    if note and runtime.store is not None:
+        await memory.put_note(runtime.store, s["user_id"], note)
+    kept = history[-(memory.KEEP_TURNS - 1):]
     return {"history": kept + [memory.entry(s["question"], s["output"])]}
 
 
-def build(checkpointer=None):
+def build(checkpointer=None, store=None):
     """
     The V5 graph. With no checkpointer this is the stateless graph that the
     evaluation runs, unchanged. With one, every turn is saved under a thread id
     (agent/memory.py) and the `remember` node adds it to the conversation.
+    With a store as well, `recall` loads the user's long-term notes first.
     """
     g = StateGraph(State)
     g.add_node("guard", guard)
@@ -77,7 +108,12 @@ def build(checkpointer=None):
         g.add_node("remember", remember)
         g.add_edge("remember", END)
     g.add_edge(START, "guard")
-    g.add_edge("guard", "route")
+    if checkpointer and store is not None:
+        g.add_node("recall", recall)
+        g.add_edge("guard", "recall")
+        g.add_conditional_edges("recall", after_recall, {"route": "route", "remember": "remember"})
+    else:
+        g.add_edge("guard", "route")
     g.add_conditional_edges("route", v4.after_route,
                             {"prepare": "prepare", "short_circuit": "short_circuit"})
     g.add_edge("short_circuit", last)
@@ -86,7 +122,7 @@ def build(checkpointer=None):
     g.add_edge("execute", "critique")
     g.add_conditional_edges("critique", v3.after_critique, {"write": "write", "finish": "finish"})
     g.add_edge("finish", last)
-    return g.compile(checkpointer=checkpointer)
+    return g.compile(checkpointer=checkpointer, store=store)
 
 
 graph = build()
@@ -96,7 +132,8 @@ async def answer(question: str, role: str, user_id: int, remember_chat: bool = F
     """
     remember_chat=False (the default, and what the evaluation uses): the question
     stands alone. True: the question joins this user's saved conversation, so
-    follow-ups work, and it survives restarts.
+    follow-ups work, and it survives restarts; the user's long-term notes are
+    loaded too, and new ones saved.
     """
     start = {"question": question, "role": role, "user_id": user_id,
              "critic_mode": "database", "fallback": True}
@@ -104,9 +141,10 @@ async def answer(question: str, role: str, user_id: int, remember_chat: bool = F
     if not remember_chat:
         state = await graph.ainvoke(start, cfg)
     else:
-        async with memory.saver() as cp:
+        start["output"] = None            # a fresh turn: nothing answered yet
+        async with memory.saver() as cp, memory.store() as st:
             cfg["configurable"] = {"thread_id": memory.thread_for(user_id)}
-            state = await build(cp).ainvoke(start, cfg)
+            state = await build(cp, st).ainvoke(start, cfg)
     return {**state["output"], "scope": state.get("scope")}
 
 

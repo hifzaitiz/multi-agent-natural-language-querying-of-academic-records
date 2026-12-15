@@ -24,6 +24,18 @@ every run inside those limits:
 Every call's real token count is appended to .usage/tokens.json (gitignored),
 keyed by UTC date, so the daily total survives restarts. remaining_today()
 lets the experiment runner refuse a run that would not fit before it starts.
+
+RETRY AND FALLBACK (Lab 8's ModelRetry / ModelFallback ideas, by hand)
+----------------------------------------------------------------------
+    retry      the openai client retries a failed call 3 times with backoff
+               (rate limits, timeouts, server errors), honouring Retry-After
+    fallback   LLM_FALLBACK_MODEL in .env (optional). If the main model still
+               fails after its retries, or its own daily budget is used up,
+               the same call goes to the fallback model. Groq counts free
+               tokens per model, so the fallback has its own daily budget
+               (LLM_FALLBACK_DAILY_TOKEN_BUDGET, default 170,000).
+The scored experiments set no fallback, so every scored answer comes from
+LLM_MODEL. LAST_MODEL says which model answered the latest call.
 """
 
 from __future__ import annotations
@@ -38,7 +50,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import (APIConnectionError, APITimeoutError, InternalServerError, OpenAI,
+                    RateLimitError)
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -48,11 +61,15 @@ MODEL = os.environ.get("LLM_MODEL", "")
 TEMPERATURE = 0.0
 TOKENS_PER_MINUTE = int(os.environ.get("LLM_TOKENS_PER_MINUTE", 7500))
 DAILY_TOKEN_BUDGET = int(os.environ.get("LLM_DAILY_TOKEN_BUDGET", 170000))
+FALLBACK_MODEL = os.environ.get("LLM_FALLBACK_MODEL", "")
+FALLBACK_DAILY_BUDGET = int(os.environ.get("LLM_FALLBACK_DAILY_TOKEN_BUDGET", 170000))
+RETRYABLE = (RateLimitError, APIConnectionError, APITimeoutError, InternalServerError)
+LAST_MODEL = ""
 EXPECTED_REPLY_TOKENS = 700          # measured replies were 500 to 600
 USAGE_FILE = ROOT / ".usage" / "tokens.json"
 
 _lock = threading.Lock()
-_recent: deque[tuple[float, int]] = deque()   # (time, tokens) of recent calls
+_recent_by_model: dict[str, deque] = {}       # model -> (time, tokens) of recent calls
 
 
 class BudgetExceeded(RuntimeError):
@@ -82,17 +99,31 @@ def _ledger() -> dict:
         return {}
 
 
-def used_today() -> int:
-    return int(_ledger().get(_today(), {}).get("tokens", 0))
+def used_today(model: str | None = None) -> int:
+    """Tokens used today: by the main model (default) or by the model named."""
+    day = _ledger().get(_today(), {})
+    model = model or MODEL
+    if "models" not in day:                 # older entries: all on the main model
+        return int(day.get("tokens", 0)) if model == MODEL else 0
+    return int(day["models"].get(model, 0))
 
 
-def remaining_today() -> int:
-    return max(0, DAILY_TOKEN_BUDGET - used_today())
+def _budget(model: str) -> int:
+    return DAILY_TOKEN_BUDGET if model == MODEL else FALLBACK_DAILY_BUDGET
 
 
-def _record(tokens: int) -> None:
+def remaining_today(model: str | None = None) -> int:
+    model = model or MODEL
+    return max(0, _budget(model) - used_today(model))
+
+
+def _record(tokens: int, model: str | None = None) -> None:
     ledger = _ledger()
     day = ledger.setdefault(_today(), {"tokens": 0, "calls": 0})
+    if "models" not in day:
+        day["models"] = {MODEL: day["tokens"]} if day["tokens"] else {}
+    model = model or MODEL
+    day["models"][model] = day["models"].get(model, 0) + tokens
     day["tokens"] += tokens
     day["calls"] += 1
     USAGE_FILE.parent.mkdir(exist_ok=True)
@@ -114,33 +145,32 @@ def estimate(system: str, user: str) -> int:
 # The call
 # ---------------------------------------------------------------------------
 
-def _wait_for_minute_window(need: int) -> None:
+def _wait_for_minute_window(recent: deque, need: int) -> None:
     while True:
         now = time.monotonic()
-        while _recent and now - _recent[0][0] >= 60:
-            _recent.popleft()
-        in_window = sum(t for _, t in _recent)
-        if in_window + need <= TOKENS_PER_MINUTE or not _recent:
+        while recent and now - recent[0][0] >= 60:
+            recent.popleft()
+        in_window = sum(t for _, t in recent)
+        if in_window + need <= TOKENS_PER_MINUTE or not recent:
             return
         # wait until the oldest call leaves the 60-second window
-        time.sleep(max(0.5, 60 - (now - _recent[0][0]) + 0.5))
+        time.sleep(max(0.5, 60 - (now - recent[0][0]) + 0.5))
 
 
-def complete(system: str, user: str) -> str:
-    """One chat completion, inside both free-tier limits. Returns the text."""
-    if not MODEL:
-        raise RuntimeError("LLM_MODEL is not set in .env")
-    need = estimate(system, user)
+def _call(model: str, system: str, user: str, need: int) -> str:
+    """One call to one model, inside that model's limits."""
+    global LAST_MODEL
     with _lock:
-        if used_today() + need > DAILY_TOKEN_BUDGET:
+        if used_today(model) + need > _budget(model):
             raise BudgetExceeded(
-                f"Daily token budget reached: {used_today():,} of "
-                f"{DAILY_TOKEN_BUDGET:,} used today (UTC). Try again tomorrow.")
-        _wait_for_minute_window(need)
-        _recent.append((time.monotonic(), need))
+                f"Daily token budget reached for {model}: {used_today(model):,} of "
+                f"{_budget(model):,} used today (UTC). Try again tomorrow.")
+        recent = _recent_by_model.setdefault(model, deque())
+        _wait_for_minute_window(recent, need)
+        recent.append((time.monotonic(), need))
 
-    response = client().chat.completions.create(
-        model=MODEL,
+    response = client().chat.completions.create(       # the client retries 3 times
+        model=model,
         temperature=TEMPERATURE,
         messages=[{"role": "system", "content": system},
                   {"role": "user", "content": user}],
@@ -148,9 +178,29 @@ def complete(system: str, user: str) -> str:
     actual = response.usage.total_tokens if response.usage else need
     with _lock:
         # replace the estimate with what the call really cost
-        for i in range(len(_recent) - 1, -1, -1):
-            if _recent[i][1] == need:
-                _recent[i] = (_recent[i][0], actual)
+        for i in range(len(recent) - 1, -1, -1):
+            if recent[i][1] == need:
+                recent[i] = (recent[i][0], actual)
                 break
-        _record(actual)
+        _record(actual, model)
+        LAST_MODEL = model
     return response.choices[0].message.content or ""
+
+
+def complete(system: str, user: str) -> str:
+    """
+    One chat completion, inside the free-tier limits. Returns the text.
+    Tries LLM_MODEL first; if it is out of budget or still failing after its
+    retries, tries LLM_FALLBACK_MODEL (when one is set).
+    """
+    if not MODEL:
+        raise RuntimeError("LLM_MODEL is not set in .env")
+    need = estimate(system, user)
+    models = [MODEL] + ([FALLBACK_MODEL] if FALLBACK_MODEL and FALLBACK_MODEL != MODEL else [])
+    error: Exception | None = None
+    for model in models:
+        try:
+            return _call(model, system, user, need)
+        except (BudgetExceeded, *RETRYABLE) as exc:
+            error = exc                     # try the next model, if any
+    raise error

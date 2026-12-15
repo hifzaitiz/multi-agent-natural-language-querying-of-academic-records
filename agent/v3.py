@@ -140,6 +140,7 @@ class State(TypedDict, total=False):
     last_ok_sql: str | None
     last_ok_result: dict | None
     history: list[dict]
+    notes: list[str]
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +167,8 @@ async def write(s: State) -> State:
                           question=s["question"], identity=s["identity"])
     if s.get("history"):          # conversation memory (agent/memory.py); V5 only
         user = memory.format_history(s["history"]) + "\n\n" + user
+    if s.get("notes"):            # long-term notes (agent/memory.py); V5 only
+        user = memory.format_notes(s["notes"]) + "\n\n" + user
     if s["attempt"] > 0:
         user += RETRY_NOTE.format(sql=s["sql"], feedback=s["feedback"])
     reply = await asyncio.to_thread(llm.complete, s["system"], user)

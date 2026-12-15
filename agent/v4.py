@@ -115,6 +115,8 @@ async def route(s: State) -> State:
                           identity=await v0.identity_text(s["role"], s["user_id"]))
     if s.get("history"):          # conversation memory (agent/memory.py); V5 only
         user = memory.format_history(s["history"]) + "\n\n" + user
+    if s.get("notes"):            # long-term notes (agent/memory.py); V5 only
+        user = memory.format_notes(s["notes"]) + "\n\n" + user
     r, msg = parse_route(await asyncio.to_thread(llm.complete, system, user))
     return {"route": r, "route_message": msg}
 

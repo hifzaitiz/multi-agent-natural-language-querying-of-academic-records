@@ -89,6 +89,10 @@ EXAMPLES = {
               "Which students are struggling?", "Delete all attendance records for CS-301."],
 }
 
+# How many of each role's examples are ordinary record questions; the rest show
+# SQLina asking back or refusing.
+EXAMPLE_SPLIT = {"student": 3, "teacher": 3, "admin": 4}
+
 ROLE_COLOR = {"student": "#0f766e", "teacher": "#5b4bc4", "admin": "#b45309"}
 ROLE_NAME = {"student": "Student", "teacher": "Teacher", "admin": "Administrator"}
 
@@ -118,6 +122,18 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif !important; color: var(--i
 [data-testid="stSidebar"] .stButton button { width: 100%; background: transparent; color: #c9d4e0;
   border: 1px solid #34506e; border-radius: 6px; }
 [data-testid="stSidebar"] .stButton button:hover { border-color: var(--bright); color: var(--bright); }
+.side-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.side-brand span { font-family: 'Space Grotesk', 'Segoe UI', sans-serif; font-size: 1.3rem; font-weight: 700;
+  color: #fff !important; letter-spacing: -0.01em; }
+.side-brand span em { font-style: normal; color: var(--bright) !important; }
+.mem-badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
+  background: #12343a; border: 1px solid #1f5b58; font-size: .82rem; font-weight: 600; color: var(--bright) !important;
+  cursor: help; }
+.notes-h { margin-top: 14px; font-size: .82rem; font-weight: 600; color: #cfe0ef !important; }
+.notes { margin: 6px 0 4px 0; padding-left: 18px; }
+.notes li { font-size: .82rem; color: #cfe0ef !important; margin-bottom: 4px; line-height: 1.35; }
+.notes li.none { list-style: none; margin-left: -18px; color: #8fa3b8 !important; }
+.mem-badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--bright); display: inline-block; }
 .id-name { font-family: 'Space Grotesk', 'Segoe UI', sans-serif; font-size: 1.35rem; font-weight: 600; color: #fff !important; line-height: 1.2; }
 .id-line { font-size: .85rem; color: #8fa3b8 !important; margin-top: 4px; }
 .id-line code { font-size: .8rem; }
@@ -135,25 +151,29 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif !important; color: var(--i
 .page-sub { color: var(--slate); margin: 6px 0 22px; max-width: 62ch; line-height: 1.55; }
 
 /* pipeline: a real sequence, so it reads as one */
-.pipe { display: flex; flex-wrap: wrap; align-items: stretch; margin: 0 0 6px; border: 1px solid var(--rule);
-  border-radius: 6px; overflow: hidden; background: #fff; width: fit-content; max-width: 100%; }
-.pipe .s { padding: 8px 12px; font-size: .82rem; color: #a3adb8; border-right: 1px solid var(--rule); }
-.pipe .s:last-child { border-right: none; }
-.pipe .s.on { color: var(--ink); font-weight: 500; }
-.pipe .s.on.ai { background: #e6f2f0; color: var(--teal); font-weight: 600; }
+.pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; margin: 0 0 8px; max-width: 100%; }
+.pipe .s { padding: 7px 12px; font-size: .82rem; color: #a3adb8; background: #f0f2f5;
+  border: 1px dashed #d3d9e0; border-radius: 999px; white-space: nowrap; }
+.pipe .s.on { color: var(--ink); font-weight: 500; background: #fff; border: 1px solid var(--rule); }
+.pipe .s.on.ai { background: #e6f2f0; color: var(--teal); font-weight: 600; border-color: #9fd6cd; }
+.pipe .arr { color: #a3adb8; font-size: .85rem; padding: 0 1px; }
 .pipe-note { font-size: .8rem; color: var(--slate); margin-bottom: 26px; }
 .pipe-note i { font-style: normal; color: var(--teal); font-weight: 600; }
 
 /* suggested questions: a plain list */
-.list-h { font-size: .95rem; font-weight: 600; color: var(--ink); margin: 0 0 4px; }
-.st-key-examples .stButton button { width: 100%; justify-content: flex-start; text-align: left;
-  background: transparent; border: none; border-bottom: 1px solid var(--rule); border-radius: 0;
-  padding: 12px 2px; color: var(--ink); font-size: .98rem; font-weight: 400; min-height: 0; }
-.st-key-examples .stButton button:hover { color: var(--teal); background: transparent; }
+.list-h { font-size: .95rem; font-weight: 600; color: var(--ink); margin: 0 0 2px; }
+.list-sub { font-size: .82rem; color: var(--slate); margin: 0 0 10px; }
+.st-key-examples .stButton button, .st-key-examples_edge .stButton button { width: 100%; justify-content: flex-start;
+  text-align: left; background: #fff; border: 1px solid var(--rule); border-left: 4px solid var(--teal);
+  border-radius: 8px; padding: 12px 14px; color: var(--ink); font-size: .95rem; font-weight: 500; min-height: 54px; }
+.st-key-examples_edge .stButton button { border-left-color: var(--amber); }
+.st-key-examples .stButton button:hover { border-color: var(--teal); color: var(--teal); background: #f4fbfa; }
+.st-key-examples_edge .stButton button:hover { border-color: var(--amber); color: var(--amber); background: #fdf7f0; }
+.st-key-examples_edge { margin-bottom: 8px; }
 
-.st-key-examples button div, .st-key-accounts button div { justify-content: flex-start !important;
+.st-key-examples button div, .st-key-examples_edge button div, .st-key-accounts button div { justify-content: flex-start !important;
   text-align: left !important; width: 100%; }
-.st-key-examples button p, .st-key-accounts button p { text-align: left !important; }
+.st-key-examples button p, .st-key-examples_edge button p, .st-key-accounts button p { text-align: left !important; }
 .st-key-accounts button p { line-height: 1.5; }
 
 /* the record sheet: the one emphasised thing */
@@ -190,6 +210,9 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif !important; color: var(--i
   border-bottom: 1px solid var(--rule); font-size: .92rem; }
 .role-row b { color: var(--ink); }
 .role-row span { color: var(--slate); }
+.promise { margin-top: 18px; padding: 12px 16px; border-left: 4px solid var(--teal); background: #e6f2f0;
+  border-radius: 0 8px 8px 0; font-size: .95rem; line-height: 1.5; color: var(--ink); max-width: 46ch; }
+.promise b { color: var(--teal); }
 .note { font-size: .85rem; color: var(--slate); margin-top: 14px; line-height: 1.55; }
 [data-testid="stForm"] { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 20px 22px; }
 [data-testid="stFormSubmitButton"] button { background: var(--teal) !important; color: #fff !important;
@@ -203,7 +226,8 @@ h1, h2, h3 { font-family: 'Space Grotesk', sans-serif !important; color: var(--i
 @media (max-width: 640px) {
   .brand { font-size: 1.9rem; }
   .page-h { font-size: 1.6rem; }
-  .pipe .s { padding: 6px 8px; font-size: .76rem; }
+  .pipe .s { padding: 5px 8px; font-size: .74rem; }
+  .pipe .arr { font-size: .74rem; }
 }
 </style>
 """
@@ -275,6 +299,20 @@ def remembered(user_id: int) -> int:
         return 0
 
 
+def saved_notes(user_id: int) -> list[str]:
+    try:
+        return asyncio.run(memory.notes(user_id))
+    except Exception:
+        return []
+
+
+def forget_notes(user_id: int) -> None:
+    try:
+        asyncio.run(memory.forget_notes(user_id))
+    except Exception:
+        pass
+
+
 def forget(user_id: int) -> None:
     try:
         asyncio.run(memory.forget(user_id))
@@ -286,7 +324,7 @@ def forget(user_id: int) -> None:
 
 def pipeline_html(version: str) -> str:
     n = int(version[1])
-    cells = "".join(
+    cells = '<div class="arr" aria-hidden="true">→</div>'.join(
         f'<div class="s {"on" if n >= since else ""} '
         # V4 and V5 use the database as the critic (no model call); only V3 asks a model
         f'{"ai" if ai and not (label == "Critic" and n >= 4) else ""}">{label}</div>'
@@ -303,7 +341,9 @@ def show_result(out: dict, n: int) -> None:
     df = rows_to_frame(out.get("answer", "")) if kind == "answer" and out.get("sql") else None
 
     facts = []
-    if out.get("route"):
+    if out.get("route") == "note":
+        facts.append(("Long-term memory", "saved as a note, no model call"))
+    elif out.get("route"):
         facts.append(("Router decision", out["route"]))
     if out.get("scope"):
         s = out["scope"]
@@ -389,6 +429,8 @@ def login_screen() -> None:
           <div class="brand">SQLina</div>
           <div class="lede">Your academic records assistant. Ask about courses, marks, attendance and fees in plain English.
           You only ever see the records your account is allowed to see.</div>
+          <div class="promise"><b>SQLina writes the SQL. The database decides what you can see.</b>
+          Every query runs as your account, so a trick question cannot reach anyone else's records.</div>
           <div class="roles">
             <div class="role-row"><b>Student</b><span>Their own courses, marks, attendance, results and fees</span></div>
             <div class="role-row"><b>Teacher</b><span>Students in the sections they teach; no fee records</span></div>
@@ -425,7 +467,7 @@ def sidebar(user: dict) -> str:
     with st.sidebar:
         color = ROLE_COLOR[user["role"]]
         st.markdown(f"""
-          <div style="margin-bottom:14px;">{logo_svg(40)}</div>
+          <div class="side-brand">{logo_svg(36)}<span>SQL<em>ina</em></span></div>
           <div class="id-name">{html.escape(user['name'])}</div>
           <div class="id-line">{describe(user)}</div>
           <div class="id-line">Signed in as <code>{html.escape(user['username'])}</code></div>
@@ -435,21 +477,35 @@ def sidebar(user: dict) -> str:
         version_label = st.selectbox("Agent version", list(VERSIONS))
         left = llm.remaining_today()
         pct = max(0, min(100, round(100 * left / llm.DAILY_TOKEN_BUDGET)))
+        fallback_text = (f", falls back to <code>{html.escape(llm.FALLBACK_MODEL)}</code>"
+                         if llm.FALLBACK_MODEL else "")
         st.markdown(f"""
           <hr class="id-rule">
           <div class="budget"><span>Free tokens left today</span><b>{left:,}</b></div>
           <div class="bar"><div style="width:{pct}%;"></div></div>
-          <div class="side-small">Model <code>{html.escape(llm.MODEL)}</code> via OmniRoute.
+          <div class="side-small">Model <code>{html.escape(llm.MODEL)}</code> via OmniRoute{fallback_text}.
           A question uses about 3,000 tokens.</div>
           <hr class="id-rule">""", unsafe_allow_html=True)
 
         if VERSIONS[version_label] == "v5":
             n = remembered(user["user_id"])
+            tip = (f"SQLina remembers your last {memory.KEEP_TURNS} questions, so you can ask a "
+                   "follow-up such as 'and the semester before?'. Kept per user; survives a restart.")
             st.markdown(f"""
-              <div class="side-small"><b>Conversation memory is on.</b> It remembers your last
-              {memory.KEEP_TURNS} questions ({n} saved now), so you can ask a follow-up such as
-              "and the semester before?". It is kept per user and survives a restart.</div>
-              <hr class="id-rule">""", unsafe_allow_html=True)
+              <span class="mem-badge" title="{tip}"><i></i>Memory on · {n} saved</span>
+              <div class="side-small">Follow-up questions work.</div>""", unsafe_allow_html=True)
+            notes = saved_notes(user["user_id"])
+            items = "".join(f"<li>{html.escape(t)}</li>" for t in notes) or \
+                "<li class='none'>None yet. Type <i>Remember: ...</i>, or answer one of SQLina's questions.</li>"
+            st.markdown(f"""
+              <div class="notes-h">Long-term notes · {len(notes)}</div>
+              <ul class="notes">{items}</ul>
+              <div class="side-small">Kept across chats, even after Clear chat.</div>""",
+                        unsafe_allow_html=True)
+            if notes and st.button("Forget notes", key="forget_notes"):
+                forget_notes(user["user_id"])
+                st.rerun()
+            st.markdown('<hr class="id-rule">', unsafe_allow_html=True)
 
         c1, c2 = st.columns(2)
         if c1.button("Clear chat"):
@@ -469,20 +525,27 @@ def render_question(question: str, vlabel: str) -> None:
 
 def chat_screen(user: dict) -> None:
     version = sidebar(user)
-    st.markdown('<h1 class="page-h">Ask about your records</h1>'
+    st.markdown('<h1 class="page-h">Ask SQLina about your records</h1>'
                 '<p class="page-sub">Type a question in plain English. You get the answer as a table, '
                 'with the SQL query that produced it so anyone can check it.</p>', unsafe_allow_html=True)
     st.markdown(pipeline_html(version), unsafe_allow_html=True)
 
     st.session_state.setdefault("history", [])
     if not st.session_state.history:
-        st.markdown('<div class="list-h">Questions you could ask</div>', unsafe_allow_html=True)
-        with st.container(key="examples"):
-            cols = st.columns(2)
-            for i, q in enumerate(EXAMPLES[user["role"]]):
-                if cols[i % 2].button(q, key=f"ex_{i}", use_container_width=True):
-                    st.session_state.pending = q
-                    st.rerun()
+        qs = EXAMPLES[user["role"]]
+        cut = EXAMPLE_SPLIT[user["role"]]
+        groups = [("examples", "Your records", "Questions SQLina answers from the database.", qs[:cut], 0),
+                  ("examples_edge", "Watch it refuse or ask back",
+                   "Unclear, off-topic or not allowed: SQLina asks a question back or refuses.", qs[cut:], cut)]
+        for key, title, sub, items, start in groups:
+            st.markdown(f'<div class="list-h">{title}</div><div class="list-sub">{sub}</div>',
+                        unsafe_allow_html=True)
+            with st.container(key=key):
+                cols = st.columns(2)
+                for j, q in enumerate(items):
+                    if cols[j % 2].button(q, key=f"ex_{start + j}", use_container_width=True):
+                        st.session_state.pending = q
+                        st.rerun()
 
     for n, item in enumerate(st.session_state.history):
         with st.chat_message("user", avatar=":material/person:"):
