@@ -1,0 +1,3 @@
+[theme]
+# Teal from the slides, used for focus rings and active controls (default is red).
+primaryColor = "#0f766e"

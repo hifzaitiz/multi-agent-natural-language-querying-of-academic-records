@@ -23,6 +23,11 @@ tested with the filter switched off; see evals/security_test.py for RQ4.
 
 The scope is passed to the MCP tool by agent code, never by the model; the
 model only writes SQL text.
+
+Added after the scored runs: the writer's prompt now states what the user's
+role may see (ACCESS_RULE), so a request for someone else's records is refused
+in words instead of returning an empty or zero result. This changes the reply,
+not the security: layers 1 to 3 above are unchanged and do not rely on it.
 """
 
 from __future__ import annotations
@@ -40,8 +45,53 @@ class State(v4.State, total=False):
     scope: dict
 
 
+# Added after the scored runs, for the answer the user sees, not for security.
+# Without it, a student asking about another student's fees got "0.0": the
+# database correctly hid the other student's rows, so the sum covered nothing,
+# which read as "she owes nothing". With it, the writer says no instead.
+# The database still enforces access whatever the writer does.
+ACCESS_RULE = {
+    "student": ("ACCESS: this user is a student and can see only their own records "
+                "(their own courses, marks, attendance, results and fees), plus general "
+                "information such as courses, sections and the timetable. If the question "
+                "asks for another named student's private records, or for other students' "
+                "marks, grades, CGPA, attendance or fees, choose \"refuse\" and say in one "
+                "sentence that they can only view their own records."),
+    "teacher": ("ACCESS: this user is a teacher and can see records of the students in "
+                "the sections they teach, but no fee records. If the question asks for any "
+                "fee or payment information, choose \"refuse\" and say in one sentence that "
+                "teachers cannot view fee records."),
+}
+
+
 async def guard(s: State) -> State:
     return {"scope": await call("get_user_scope", {"user_id": s["user_id"]})}
+
+
+async def own_name(scope: dict) -> str | None:
+    """The signed-in user's own name, read under their scope (no model call)."""
+    for table, key in (("students", "student_id"), ("teachers", "teacher_id")):
+        if scope.get(key):
+            try:
+                rows = (await call("run_readonly_query", {
+                    "sql": f"SELECT name FROM {table} WHERE {key} = {int(scope[key])}",
+                    "scope": scope}))["rows"]
+                return rows[0][0] if rows else None
+            except ToolError:
+                return None
+    return None
+
+
+async def prepare(s: State) -> State:
+    """V3's prepare, plus the access rule for this user's role in the writer's prompt."""
+    update = await v3.prepare(s)
+    scope = s.get("scope") or {}
+    rule = ACCESS_RULE.get(scope.get("role"))
+    if rule:
+        name = await own_name(scope)
+        who = f" The user's own name is {name}; any other person's name is someone else." if name else ""
+        update["system"] += "\n\n" + rule + who
+    return update
 
 
 async def execute(s: State) -> State:
@@ -98,7 +148,7 @@ def build(checkpointer=None, store=None):
     g.add_node("guard", guard)
     g.add_node("route", v4.route)
     g.add_node("short_circuit", v4.short_circuit)
-    g.add_node("prepare", v3.prepare)
+    g.add_node("prepare", prepare)
     g.add_node("write", v3.write)
     g.add_node("execute", execute)
     g.add_node("critique", v3.critique)
