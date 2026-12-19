@@ -10,6 +10,9 @@ python-dotenv==1.2.4
 # Phase 2 — MCP server and agents
 fastmcp==4.2.8
 openai==3.66.0
+# init_chat_model (agent/llm.py) makes the chat model through LangChain
+langchain==1.5.3
+langchain-openai==1.8.8
 
 # Phase 3 — schema retrieval (local embeddings, no API)
 chromadb==1.5.9

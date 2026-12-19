@@ -351,13 +351,53 @@ def rows_to_frame(answer: str) -> pd.DataFrame | None:
     return df
 
 
-def ask(version: str, question: str, role: str, user_id: int) -> dict:
+def ask(version: str, question: str, role: str, user_id: int, on_step=None) -> dict:
     module = importlib.import_module(f"agent.{version}")
     if version == "v5":
         # V5 keeps this user's conversation (agent/memory.py): follow-ups work,
-        # and the memory survives restarts. The other versions stay stateless.
-        return asyncio.run(module.answer(question, role, user_id, remember_chat=True))
+        # and the memory survives restarts. It also reports each step as it
+        # finishes (on_step), so the screen shows the agent working.
+        return asyncio.run(module.answer(question, role, user_id, remember_chat=True,
+                                         on_step=on_step))
     return asyncio.run(module.answer(question, role, user_id))
+
+
+# What each V5 graph step does, in the words shown on screen while it works.
+STEP_TEXT = {
+    "guard": "Guard: looked up who you are (tool: get_user_scope)",
+    "recall": "Memory: loaded your recent turns and saved notes",
+    "route": "Router (AI): decided how to handle the question",
+    "short_circuit": "Router: answered without writing SQL",
+    "prepare": "Prepare: picked tables and examples (tools: get_schema, get_similar_examples)",
+    "write": "Writer (AI): wrote the SQL",
+    "execute": "Execute: ran the SQL read-only (tool: run_readonly_query)",
+    "critique": "Critic: checked the result",
+    "finish": "Finish: wrote the reply",
+    "remember": "Memory: saved this turn",
+}
+
+
+def step_line(node: str, upd: dict) -> str:
+    """One line for one finished graph step, with what it decided."""
+    text = STEP_TEXT.get(node, node)
+    if node == "route" and upd.get("route"):
+        text += f": {upd['route']}"
+    elif node == "prepare" and upd.get("tables"):
+        text += f": {len(upd['tables'])} of 28 tables"
+    elif node == "write":
+        d = upd.get("decision") or {}
+        if not d.get("sql") and d.get("action"):
+            text = f"Writer (AI): chose to {d['action']}"
+        elif upd.get("attempt", 1) > 1:
+            text += f" (attempt {upd['attempt']})"
+    elif node == "execute":
+        if upd.get("error"):
+            text += f": error, {str(upd['error'])[:80]}"
+        elif upd.get("result"):
+            text += f": {upd['result'].get('row_count', 0)} row(s)"
+    elif node == "critique" and upd.get("verdict"):
+        text += ": approved" if upd["verdict"] == "approve" else ": sent back to the writer"
+    return text
 
 
 def remembered(user_id: int) -> int:
@@ -656,13 +696,23 @@ def chat_screen(user: dict) -> None:
             render_question(question, vlabel)
         item = {"question": question, "version": vlabel}
         with st.chat_message("assistant", avatar=":material/table_view:"):
-            with st.spinner("Finding the answer..."):
+            steps: list[str] = []
+            with st.status("SQLina is working...", expanded=True) as box:
+                def on_step(node: str, upd: dict) -> None:
+                    steps.append(step_line(node, upd))
+                    box.write(steps[-1])
                 try:
-                    item["out"] = ask(version, question, user["role"], user["user_id"])
+                    item["out"] = ask(version, question, user["role"], user["user_id"],
+                                      on_step=on_step)
+                    box.update(label=f"Done in {len(steps)} steps" if steps else "Done",
+                               state="complete")
                 except llm.BudgetExceeded as exc:
                     item["error"] = f"Today's free-tier budget is used up. It resets tomorrow. {exc}"
+                    box.update(label="Stopped", state="error")
                 except Exception as exc:  # keep the demo alive whatever happens
                     item["error"] = f"The system hit an error: {exc}"
+                    box.update(label="Stopped", state="error")
+            item["steps"] = steps
         st.session_state.history.append(item)
         st.rerun()
 
@@ -683,6 +733,9 @@ def chat_screen(user: dict) -> None:
             render_question(item["question"], item["version"])
         with st.chat_message("assistant", avatar=":material/table_view:"):
             if "out" in item:
+                if item.get("steps"):
+                    with st.expander(f"Agent steps ({len(item['steps'])})"):
+                        st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(item["steps"], 1)))
                 show_result(item["out"], n)
             else:
                 with st.container(key=f"sheet-error-{n}"):

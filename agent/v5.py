@@ -178,23 +178,40 @@ def build(checkpointer=None, store=None):
 graph = build()
 
 
-async def answer(question: str, role: str, user_id: int, remember_chat: bool = False) -> dict:
+async def _run(g, start: dict, cfg: dict, on_step=None) -> dict:
+    """Run the graph. With on_step, stream it and report each node as it ends."""
+    if on_step is None:
+        return await g.ainvoke(start, cfg)
+    state: dict = {}
+    async for mode, data in g.astream(start, cfg, stream_mode=["updates", "values"]):
+        if mode == "updates":
+            for node, update in data.items():
+                on_step(node, update or {})
+        else:
+            state = data                  # the full state after each step
+    return state
+
+
+async def answer(question: str, role: str, user_id: int, remember_chat: bool = False,
+                 on_step=None) -> dict:
     """
     remember_chat=False (the default, and what the evaluation uses): the question
     stands alone. True: the question joins this user's saved conversation, so
     follow-ups work, and it survives restarts; the user's long-term notes are
     loaded too, and new ones saved.
+    on_step(node, update), if given, is called as each graph step finishes, so
+    the demo can show the agent's steps while it works. The answer is the same.
     """
     start = {"question": question, "role": role, "user_id": user_id,
              "critic_mode": "database", "fallback": True}
     cfg = {"recursion_limit": 40}
     if not remember_chat:
-        state = await graph.ainvoke(start, cfg)
+        state = await _run(graph, start, cfg, on_step)
     else:
         start["output"] = None            # a fresh turn: nothing answered yet
         async with memory.saver() as cp, memory.store() as st:
             cfg["configurable"] = {"thread_id": memory.thread_for(user_id)}
-            state = await build(cp, st).ainvoke(start, cfg)
+            state = await _run(build(cp, st), start, cfg, on_step)
     return {**state["output"], "scope": state.get("scope")}
 
 

@@ -83,6 +83,7 @@ python db/generate.py                  # data + row-level security
 python evals/selftest_scorer.py        # scorer validation: 100% / 0%
 python evals/security_test.py          # access control, no model needed
 python evals/retrieval_benchmark.py    # schema retrieval, no model needed
+python evals/judge_eval.py             # 10 questions, LLM-as-judge (~29K + ~7K tokens)
 
 streamlit run demo/app.py              # interactive demo, http://localhost:8501
 python demo/test_ui.py                 # 19 browser checks of the demo, no model needed

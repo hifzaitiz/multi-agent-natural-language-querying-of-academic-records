@@ -1,8 +1,9 @@
 """
 The language model, reached through OmniRoute, kept inside the free tier.
 
-OmniRoute speaks the OpenAI request format, so the standard openai client
-talks to it once pointed at OmniRoute's address. Settings come from .env:
+OmniRoute speaks the OpenAI request format, so the model is created with
+LangChain's init_chat_model(provider "openai") pointed at OmniRoute's address.
+Settings come from .env:
 
     OMNIROUTE_BASE_URL   default http://localhost:20128/v1
     OMNIROUTE_API_KEY    the key created in OmniRoute's dashboard
@@ -27,7 +28,7 @@ lets the experiment runner refuse a run that would not fit before it starts.
 
 RETRY AND FALLBACK (Lab 8's ModelRetry / ModelFallback ideas, by hand)
 ----------------------------------------------------------------------
-    retry      the openai client retries a failed call 3 times with backoff
+    retry      the chat model retries a failed call 3 times with backoff
                (rate limits, timeouts, server errors), honouring Retry-After
     fallback   LLM_FALLBACK_MODEL in .env (optional). If the main model still
                fails after its retries, or its own daily budget is used up,
@@ -50,8 +51,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import (APIConnectionError, APITimeoutError, InternalServerError, OpenAI,
-                    RateLimitError)
+from langchain.chat_models import init_chat_model
+# the OpenAI-format errors that langchain-openai passes through unchanged
+from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -76,12 +78,20 @@ class BudgetExceeded(RuntimeError):
     """Raised instead of making a call that would break the daily budget."""
 
 
-@lru_cache(maxsize=1)
-def client() -> OpenAI:
+@lru_cache(maxsize=4)
+def chat_model(model: str):
+    """
+    The chat model, made with LangChain's init_chat_model. OmniRoute speaks the
+    OpenAI format, so the provider is "openai" pointed at OmniRoute's address.
+    One model object per model name (main and fallback), cached. Its calls show
+    up as LLM steps inside the LangSmith trace, with their token counts.
+    """
     key = os.environ.get("OMNIROUTE_API_KEY", "")
     if not key or key.startswith("paste_"):
         raise RuntimeError("OMNIROUTE_API_KEY is not set in .env")
-    return OpenAI(base_url=BASE_URL, api_key=key, timeout=120, max_retries=3)
+    return init_chat_model(model, model_provider="openai", base_url=BASE_URL,
+                           api_key=key, temperature=TEMPERATURE, timeout=120,
+                           max_retries=3)
 
 
 # ---------------------------------------------------------------------------
@@ -169,13 +179,9 @@ def _call(model: str, system: str, user: str, need: int) -> str:
         _wait_for_minute_window(recent, need)
         recent.append((time.monotonic(), need))
 
-    response = client().chat.completions.create(       # the client retries 3 times
-        model=model,
-        temperature=TEMPERATURE,
-        messages=[{"role": "system", "content": system},
-                  {"role": "user", "content": user}],
-    )
-    actual = response.usage.total_tokens if response.usage else need
+    reply = chat_model(model).invoke(                  # the model retries 3 times
+        [("system", system), ("human", user)])
+    actual = (reply.usage_metadata or {}).get("total_tokens") or need
     with _lock:
         # replace the estimate with what the call really cost
         for i in range(len(recent) - 1, -1, -1):
@@ -184,7 +190,13 @@ def _call(model: str, system: str, user: str, need: int) -> str:
                 break
         _record(actual, model)
         LAST_MODEL = model
-    return response.choices[0].message.content or ""
+    return reply.text or ""
+
+
+def complete_on(model: str, system: str, user: str) -> str:
+    """One call to the model named (no fallback), inside the same limits.
+    Used by the LLM-as-judge evaluator (evals/judge_eval.py)."""
+    return _call(model, system, user, estimate(system, user))
 
 
 def complete(system: str, user: str) -> str:
